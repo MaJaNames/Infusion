@@ -603,6 +603,9 @@ check('ID: страница-редирект со старой ссылки', le
 const sqlGenHtml = readFileSync(new URL('../SQLGenerator/index.html', import.meta.url), 'utf8');
 check('SQLGenerator: встроенный fuzzy-поиск', sqlGenHtml.includes('const sgFuzzy = (function ()')
   && sqlGenHtml.includes('sgFuzzy.fuzzyScore(q,') && sqlGenHtml.includes('.sort((a, b) => b.score - a.score)'));
+check('SQLGenerator: список таблиц строится из снимка', sqlGenHtml.includes('refreshEditorTableList(')
+  && sqlGenHtml.includes('inferEditorTableMeta(') && sqlGenHtml.includes('label: "Подклассы"')
+  && sqlGenHtml.includes('label: "Маневры"'));
 
 // Код сборки: base64url от JSON карточки.
 const charCode = charToCode(c);

@@ -774,9 +774,10 @@
               <code>NULL</code> в тексте дают SQL <code>NULL</code>; элементы <code>text[]</code>
               вводятся по одному на строку, JSON — как обычный JSON. Поля-справочники
               (категория, редкость, организация и т. п.) выбираются из списка, но допускают
-              своё значение. Без изменений UPDATE не генерируется, а новая запись собирается
-              в INSERT. Удаление записи добавляется в пакет как DELETE и заменяет прошлую
-              запись этой же строки в пакете.</p>
+              своё значение. Список таблиц строится по снимку базы, поэтому новые таблицы
+              появляются в нём сами. Без изменений UPDATE не генерируется, а новая запись
+              собирается в INSERT. Удаление записи добавляется в пакет как DELETE и заменяет
+              прошлую запись этой же строки в пакете.</p>
           </div>
         </section>
 
@@ -1139,7 +1140,9 @@
         implants_allowed: "Импланты разрешены", level: "Уровень",
         hp_base: "Базовое ОЗ", kronos_max: "Макс. Кронос", grp: "Группа слота",
         max_count: "Макс. количество", uses: "Использование (JSON)", ich: "ИЧ",
-        note: "Примечание", key: "Ключ"
+        note: "Примечание", key: "Ключ", specialization: "Специализация",
+        style_rules: "Правила стиля", subclass_id: "ID подкласса",
+        ability_id: "ID способности"
       };
 
       // Справочники для полей-списков: значение можно выбрать или ввести своё.
@@ -1187,6 +1190,11 @@
       const ABILITY_KINDS = [
         { value: "ability", label: "ability — способность" },
         { value: "mutation", label: "mutation — мутация" }
+      ];
+      const MANEUVER_KINDS = [
+        { value: "subclass", label: "subclass — подклассовый" },
+        { value: "common", label: "common — общий маневр" },
+        { value: "rule", label: "rule — общее правило" }
       ];
       const CLASS_NAMES = [
         "Авангард", "Гейтбрейкер", "Зверь", "Кочевник", "Мед-семблер",
@@ -1240,6 +1248,22 @@
           choices: { kind: ABILITY_KINDS, class_requirement: CLASS_NAMES },
           insertPk: false, required: ["name", "kind"],
           defaults: { kind: "ability" }
+        },
+        subclasses: {
+          label: "Подклассы", pk: "id", order: "id", wide: ["specialization", "style_rules"],
+          columns: ["name", "specialization", "style_rules"],
+          types: {},
+          insertPk: false, required: ["name"],
+          defaults: { specialization: "", style_rules: "" }
+        },
+        maneuvers: {
+          label: "Маневры", pk: "id", order: "id", wide: ["description"],
+          columns: ["name", "description", "cost", "subclass_id", "ability_id", "kind"],
+          types: { cost: "int" },
+          choices: { kind: MANEUVER_KINDS },
+          insertPk: false, required: ["name"],
+          nullEmpty: ["subclass_id", "ability_id"],
+          defaults: { description: "", cost: 1, kind: "subclass" }
         },
         beasts: {
           label: "Способности зверя", pk: "id", order: "id", wide: ["description"],
@@ -1322,6 +1346,8 @@
       let editorLoadToken = 0;
       let editorLoadAbort = null; // AbortController текущей загрузки таблицы
       let editorBatch = [];       // [{ uid, kind, table, tableLabel, pk, pkValue, pkLiteral, label, sets, values, changed }]
+      let editorDynamicTables = {}; // таблицы, которых нет в EDIT_TABLES: метаданные выводятся из снимка
+      let editorTablesCheckedAt = 0; // когда список таблиц в последний раз сверялся со снимком
 
       // UTILS
       function escapeHtml(str) {
@@ -1369,7 +1395,136 @@
       }
 
       // ===== DATABASE EDITOR HELPERS =====
-      const editorMeta = () => EDIT_TABLES[editorTable] || EDIT_TABLES.items;
+      // Список таблиц не захардкожен: известные описаны в EDIT_TABLES, а новые,
+      // появившиеся в базе, выводятся из первой записи снимка data.json.
+      const EDITOR_SKIP_TABLES = new Set(['meta']);
+      const EXTRA_TABLE_LABELS = { subclasses: 'Подклассы', maneuvers: 'Маневры' };
+
+      function editorTableMeta(key) {
+        return EDIT_TABLES[key] || editorDynamicTables[key] || null;
+      }
+
+      const editorMeta = () => editorTableMeta(editorTable) || EDIT_TABLES.items;
+
+      // Первичный ключ таблицы без описания: сначала привычные варианты, потом
+      // первая колонка. Этого достаточно для UPDATE/INSERT.
+      function inferEditorPk(props) {
+        for (const key of ['id', 'key', 'name', 'tag', 'level']) {
+          if (props.includes(key)) return key;
+        }
+        return props[0] || 'id';
+      }
+
+      // Метаданные таблицы по одной записи: колонки, типы значений и PK.
+      // Новые таблицы и колонки подхватываются автоматически.
+      function inferEditorTableMeta(tableKey, sample) {
+        const props = sample && typeof sample === 'object' ? Object.keys(sample) : [];
+        const pk = inferEditorPk(props);
+        const types = {};
+        for (const col of props) {
+          const value = sample[col];
+          if (typeof value === 'boolean') types[col] = 'bool';
+          else if (typeof value === 'number') types[col] = Number.isInteger(value) ? 'int' : 'numeric';
+          else if (Array.isArray(value)) types[col] = 'text[]';
+          else if (value && typeof value === 'object') types[col] = 'jsonb';
+        }
+        return {
+          label: EXTRA_TABLE_LABELS[tableKey] || tableKey,
+          pk,
+          order: pk,
+          columns: props.filter((col) => col !== pk),
+          types,
+          wide: props.filter((col) => ['description', 'issue', 'note', 'params', 'mechanics'].includes(col)),
+          insertPk: pk !== 'id',
+          required: props.includes('name') ? ['name'] : [],
+          nullEmpty: props.filter((col) => col !== pk && col.endsWith('_id')),
+          defaults: {}
+        };
+      }
+
+      function editorTableKeys() {
+        const known = Object.keys(EDIT_TABLES);
+        const extra = Object.keys(editorDynamicTables)
+          .filter((key) => !EDIT_TABLES[key])
+          .sort((a, b) => editorTableLabel(a).localeCompare(editorTableLabel(b), 'ru'));
+        if (editorTable && !known.includes(editorTable) && !extra.includes(editorTable)) extra.push(editorTable);
+        return [...known, ...extra];
+      }
+
+      function editorTableLabel(key) {
+        const meta = editorTableMeta(key);
+        return meta ? meta.label : (EXTRA_TABLE_LABELS[key] || key);
+      }
+
+      // Перестраивает селект таблиц, сохраняя выбранную таблицу.
+      function renderEditorTableSelect() {
+        const select = document.getElementById('editor-table');
+        if (!select) return;
+        const keys = editorTableKeys();
+        select.innerHTML = keys
+          .map((key) => `<option value="${escapeHtml(key)}">${escapeHtml(editorTableLabel(key))}</option>`)
+          .join('');
+        if (!keys.includes(editorTable)) editorTable = keys[0] || editorTable;
+        select.value = editorTable;
+      }
+
+      // Узнаёт таблицу по снимку, если её ещё нет в списке (например, запись из
+      // пакета открыли сразу после загрузки страницы).
+      async function ensureEditorTableMeta(tableKey) {
+        if (editorTableMeta(tableKey)) return editorTableMeta(tableKey);
+        try {
+          const data = await fetchEditorSnapshotData();
+          if (Array.isArray(data[tableKey])) {
+            editorDynamicTables[tableKey] = inferEditorTableMeta(tableKey, data[tableKey][0] || null);
+            renderEditorTableSelect();
+            return editorDynamicTables[tableKey];
+          }
+        } catch (err) {
+          console.warn('Не удалось определить таблицу', tableKey, err);
+        }
+        return null;
+      }
+
+      // Обновляет описание динамической таблицы по реальным строкам: так новые
+      // колонки в базе тоже подхватываются без правки кода.
+      function syncEditorDynamicMeta(tableKey, rows) {
+        if (EDIT_TABLES[tableKey]) return;
+        const sample = rows && rows[0];
+        if (!sample) return;
+        const next = inferEditorTableMeta(tableKey, sample);
+        if (!editorDynamicTables[tableKey] || JSON.stringify(editorDynamicTables[tableKey]) !== JSON.stringify(next)) {
+          editorDynamicTables[tableKey] = next;
+        }
+      }
+
+      // Сверяет список таблиц со снимком базы: новые таблицы появляются в селекте
+      // сами, исчезнувшие — убираются. Известные описания из EDIT_TABLES остаются.
+      async function refreshEditorTableList(force) {
+        if (!force && Date.now() - editorTablesCheckedAt < EDITOR_CACHE_TTL_MS) return;
+        try {
+          const data = await fetchEditorSnapshotData(force);
+          let changed = false;
+          for (const [key, rows] of Object.entries(data)) {
+            if (key === 'version' || !Array.isArray(rows) || EDITOR_SKIP_TABLES.has(key) || EDIT_TABLES[key]) continue;
+            const next = inferEditorTableMeta(key, rows[0] || null);
+            if (!editorDynamicTables[key] || JSON.stringify(editorDynamicTables[key]) !== JSON.stringify(next)) {
+              editorDynamicTables[key] = next;
+              changed = true;
+            }
+          }
+          for (const key of Object.keys(editorDynamicTables)) {
+            if (!Array.isArray(data[key])) {
+              delete editorDynamicTables[key];
+              changed = true;
+            }
+          }
+          editorTablesCheckedAt = Date.now();
+          if (changed) renderEditorTableSelect();
+        } catch (err) {
+          // Без снимка остаются известные таблицы из EDIT_TABLES.
+          console.warn('Не удалось обновить список таблиц', err);
+        }
+      }
 
       function editorSetStatus(message, isError) {
         const el = document.getElementById('editor-status');
@@ -1420,6 +1575,7 @@
       function readEditorValue(el, type) {
         if (type === 'bool') return !!el.checked;
         const raw = el.value;
+        if (type === 'text' && el.dataset && el.dataset.editorNullEmpty && raw.trim() === '') return null;
         if (type === 'text[]') {
           return raw.split('\n').map((line) => line.trim()).filter((line) => line !== '');
         }
@@ -1570,7 +1726,10 @@
           int: 'число; пусто = NULL',
           numeric: 'число; пусто = NULL'
         };
-        const hint = hints[type] ? `<span class="editor-field-hint">${hints[type]}</span>` : '';
+        const hint = hints[type]
+          ? `<span class="editor-field-hint">${hints[type]}</span>`
+          : ((meta.nullEmpty || []).includes(col) ? '<span class="editor-field-hint">пусто = NULL</span>' : '');
+        const nullEmpty = (meta.nullEmpty || []).includes(col) ? ' data-editor-null-empty="1"' : '';
 
         if (meta.choices && meta.choices[col]) {
           return editorComboHtml(col, value, labelHtml);
@@ -1595,7 +1754,7 @@
         const numeric = type === 'int' || type === 'numeric' ? ' inputmode="numeric"' : '';
         return `<div class="form-group${span}">
           <div class="form-label-row"><label>${labelHtml}</label>${hint}</div>
-          <input type="text" data-editor-field="${escapeHtml(col)}" value="${escapeHtml(display)}"${numeric} />
+          <input type="text" data-editor-field="${escapeHtml(col)}" value="${escapeHtml(display)}"${numeric}${nullEmpty} />
         </div>`;
       }
 
@@ -1862,7 +2021,7 @@
       }
 
       function normalizeEditorBatchEntry(entry) {
-        const tableMeta = EDIT_TABLES[entry.table];
+        const tableMeta = editorTableMeta(entry.table);
         if (entry.kind === 'insert') {
           const insertColumns = Array.isArray(entry.insertColumns) ? entry.insertColumns.filter((col) => typeof col === 'string') : [];
           const insertValues = entry.insertValues && typeof entry.insertValues === 'object' ? entry.insertValues : {};
@@ -1950,7 +2109,8 @@
 
       function editorBatchStatement(entry) {
         if (entry.kind === 'insert') {
-          const tableTypes = (EDIT_TABLES[entry.table] && EDIT_TABLES[entry.table].types) || {};
+          const tableMeta = editorTableMeta(entry.table);
+          const tableTypes = (tableMeta && tableMeta.types) || {};
           const cols = entry.insertColumns.map(sqlIdent).join(', ');
           const vals = entry.insertColumns
             .map((col) => sqlLiteral(entry.insertValues[col], tableTypes[col] || 'text'))
@@ -2166,8 +2326,9 @@
         if (search) search.value = '';
 
         if (editorTable !== entry.table || (!editorRows.length && entry.kind !== 'insert')) {
+          await ensureEditorTableMeta(entry.table);
           editorTable = entry.table;
-          document.getElementById('editor-table').value = entry.table;
+          renderEditorTableSelect();
           await loadEditorTable();
         }
 
@@ -2339,7 +2500,10 @@
         throw new Error('Supabase не отдал таблицу целиком (слишком много страниц)');
       }
 
-      async function fetchEditorSnapshot(tableKey) {
+      // Снимок data.json целиком: он же служит списком таблиц. force перечитывает
+      // файл (например, при возврате на вкладку), иначе используется одна загрузка.
+      function fetchEditorSnapshotData(force) {
+        if (force) editorSnapshotPromise = null;
         if (!editorSnapshotPromise) {
           editorSnapshotPromise = fetch('../data/data.json', { cache: 'no-store' })
             .then((res) => {
@@ -2351,7 +2515,11 @@
               throw err;
             });
         }
-        const data = await editorSnapshotPromise;
+        return editorSnapshotPromise;
+      }
+
+      async function fetchEditorSnapshot(tableKey) {
+        const data = await fetchEditorSnapshotData();
         const rows = data[tableKey];
         if (!Array.isArray(rows)) throw new Error(`в data.json нет таблицы ${tableKey}`);
         return rows.slice();
@@ -2368,7 +2536,16 @@
       async function loadEditorTable(options = {}) {
         const source = editorSource;
         const tableKey = editorTable;
-        const meta = EDIT_TABLES[tableKey] || EDIT_TABLES.items;
+        let meta = editorTableMeta(tableKey);
+        if (!meta) meta = await ensureEditorTableMeta(tableKey);
+        if (!meta) {
+          editorRows = [];
+          editorSelectedIndex = -1;
+          renderEditorList();
+          renderEditorForm();
+          editorSetStatus(`Неизвестная таблица: ${tableKey}.`, true);
+          return;
+        }
         const force = !!options.force;
         const cacheKey = `${source}:${tableKey}`;
         const cached = editorCache[cacheKey];
@@ -2385,6 +2562,7 @@
         if (!force && cached && Date.now() - (cached.at || 0) < EDITOR_CACHE_TTL_MS) {
           loadBtn.disabled = false;
           editorRows = cached.rows;
+          syncEditorDynamicMeta(tableKey, editorRows);
           editorSelectedIndex = -1;
           renderEditorList();
           renderEditorForm();
@@ -2414,6 +2592,7 @@
             : await fetchEditorSnapshot(tableKey);
           if (token !== editorLoadToken) return;
           editorRows = rows;
+          syncEditorDynamicMeta(tableKey, rows);
           editorCache[cacheKey] = { rows, at: Date.now() };
           editorSelectedIndex = -1;
           renderEditorList();
@@ -2431,6 +2610,7 @@
               const rows = await fetchEditorSnapshot(tableKey);
               if (token !== editorLoadToken) return;
               editorRows = rows;
+              syncEditorDynamicMeta(tableKey, rows);
               editorCache[`snapshot:${tableKey}`] = { rows, at: Date.now() };
               editorSelectedIndex = -1;
               renderEditorList();
@@ -2483,10 +2663,7 @@
 
         // ===== DATABASE EDITOR LISTENERS =====
         const editorTableSelect = document.getElementById('editor-table');
-        editorTableSelect.innerHTML = Object.entries(EDIT_TABLES)
-          .map(([key, meta]) => `<option value="${escapeHtml(key)}">${escapeHtml(meta.label)}</option>`)
-          .join('');
-        editorTableSelect.value = editorTable;
+        renderEditorTableSelect();
 
         editorTableSelect.addEventListener('change', () => {
           editorTable = editorTableSelect.value;
@@ -2505,11 +2682,23 @@
           editorEditingInsertUid = '';
           editorPage = 1;
           hideEditorSql();
+          refreshEditorTableList();
           loadEditorTable();
         });
 
-        document.getElementById('btn-editor-load').addEventListener('click', () => loadEditorTable({ force: true }));
+        document.getElementById('btn-editor-load').addEventListener('click', () => {
+          refreshEditorTableList();
+          loadEditorTable({ force: true });
+        });
         document.getElementById('btn-editor-new').addEventListener('click', startEditorInsert);
+
+        // Возврат на вкладку: список таблиц пересверяется со снимком (не чаще
+        // раза в 5 минут), чтобы новые таблицы появлялись без перезагрузки.
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState !== 'visible') return;
+          if (Date.now() - editorTablesCheckedAt < EDITOR_CACHE_TTL_MS) return;
+          refreshEditorTableList(true);
+        });
 
         document.getElementById('editor-search').addEventListener('input', (e) => {
           editorSearch = e.target.value;
@@ -2585,10 +2774,12 @@
           handleCopy(editorSql, 'txt-editor-copy');
         });
 
-        // Initial rendering: редактор открыт сразу, записи подгружаются.
+        // Initial rendering: редактор открыт сразу, записи подгружаются,
+        // список таблиц сверяется со снимком.
         renderEditorBatch();
         renderEditorList();
         renderEditorForm();
+        refreshEditorTableList();
         loadEditorTable();
       });
     })();
