@@ -1351,5 +1351,22 @@ const keptSpec = { ...blankChar(), specialization: '0x0999' };
 pruneMissing({ data: { ...d, subclasses: undefined }, char: keptSpec });
 check('маневры: без таблицы подклассов специализация не трогается', keptSpec.specialization === '0x0999');
 
+// Отдельная подвкладка «Маневры»: правила ОС подкласса, общие правила и сами маневры.
+character.setRoute('maneuvers');
+check('подссылки: #char/maneuvers', character.currentRoute() === 'maneuvers');
+const mvHtml = character.render({ ...ctx, data: soloD, char: soloChar });
+check('маневры: подвкладка показывает правила специализации и общие правила',
+  mvHtml.includes('Правила получения очков стиля') && mvHtml.includes('+1 за попадание в голову')
+  && mvHtml.includes('Общие правила') && mvHtml.includes('До 5 ОС')
+  && mvHtml.includes('Действуют всегда, не требуют способности'));
+check('маневры: подвкладка показывает маневры подкласса и общие',
+  mvHtml.includes('Рикошет') && mvHtml.includes('Концентрация'));
+const mvNoAbility = character.render({ ...ctx, data: soloD, char: { ...soloChar, abilities: [] } });
+check('маневры: подсказка про открывающую способность', mvNoAbility.includes('0x0064')
+  && !mvNoAbility.includes('Концентрация'));
+const mvNotSolo = character.render({ ...ctx, data: soloD, char: { ...soloChar, class: 'Кочевник' } });
+check('маневры: подвкладка не для других классов', mvNotSolo.includes('только персонажам класса «Соло»')
+  && !mvNotSolo.includes('Правила получения очков стиля'));
+
 console.log(fail ? `Ошибок: ${fail}` : 'Всё в порядке');
 process.exit(fail ? 1 : 0);
