@@ -9,7 +9,7 @@ import { favoriteKey, isFavorite, toggleFavorite, favoriteCount } from '../js/co
 import { loadData, getSourcePreference, setSourcePreference, SOURCE_LIVE, SOURCE_SNAPSHOT } from '../js/core/data-source.js';
 import { derive } from '../js/character/derive.js';
 import { evalStatFormula, parseStatEffects, isWeaponItem, collectCharacterStats, CHAR_STAT_ORDER } from '../js/character/stats.js';
-import { classAllowed, RULES, RO_FACTIONS, RO_VALUES, RO_MIN, RO_MAX, RO_STATUS, blankRO, blankROStatus, roRank, normalizeROStatus, bmetLimit, BEAST_SLOTS, ROBOT_IMPLANTS } from '../js/character/rules.js';
+import { classAllowed, RULES, RO_FACTIONS, RO_VALUES, RO_MIN, RO_MAX, RO_STATUS, blankRO, blankROStatus, roRank, normalizeROStatus, bmetLimit, BEAST_SLOTS, ROBOT_IMPLANTS, ITEM_RO_TABLES, itemRoRequirement, isLegendPlus } from '../js/character/rules.js';
 import { helpBlock } from '../js/core/help.js';
 import { permalinkPath, hashRoute, permalinkUrl } from '../js/core/links.js';
 import { canonId, legacyId, canonKey, legacyKey, padIds } from '../js/core/ids.js';
@@ -179,6 +179,27 @@ check('база: цена продажи — мелким текстом без 
   return html.includes(`<small class="sell"><span class="money">`) && html.includes(`>${num(value)}</span>`) && !html.includes('продажа') && !html.includes('>+');
 })());
 check('база: цена карт без «+»', !databases.cardRow(d.cards.find((x) => x.price_tali) || d.cards[0]).includes('>+'));
+const gangL = d.items.find((i) => i.organization === 'Хиллз' && i.rarity === 'Легендарный');
+const corpPlus = d.items.find((i) => i.organization === 'Ацуши' && i.rarity === 'Легендарный' && isLegendPlus(i));
+const corpL = d.items.find((i) => i.organization === 'Ацуши' && i.rarity === 'Легендарный' && !isLegendPlus(i));
+const corpE = d.items.find((i) => i.organization === 'Ацуши' && i.rarity === 'Эпический');
+const corpFree = d.items.find((i) => i.organization === 'Ацуши' && i.rarity === 'Редкий');
+const marketL = d.items.find((i) => i.organization === 'Чёрный Рынок' && i.rarity === 'Легендарный');
+const graItem = d.items.find((i) => i.organization === 'ГРА');
+check('РО покупки: таблицы банд, корпораций и Чёрного Рынка', ITEM_RO_TABLES.gang['Легендарный'] === 60
+  && ITEM_RO_TABLES.corp['Редкий'] === 0 && ITEM_RO_TABLES.corp['Эпический'] === 15
+  && ITEM_RO_TABLES.corp['Л+'] === 60 && ITEM_RO_TABLES.market['Эпический'] === 35);
+check('РО покупки: банды и рынок — 15/35/60, корпорации — 0/15/35, Л+ — 60', itemRoRequirement(gangL) === 60
+  && itemRoRequirement(marketL) === 60 && itemRoRequirement(corpE) === 15
+  && itemRoRequirement(corpL) === 35 && itemRoRequirement(corpPlus) === 60);
+check('РО покупки: нулевой порог, ГРА и обычные предметы без требования', itemRoRequirement(corpFree) === 0
+  && itemRoRequirement(graItem) === null && itemRoRequirement(d.items[0]) === null);
+check('РО покупки: Л+ определяется по «Качество Л+» только у корпораций', isLegendPlus(corpPlus)
+  && !isLegendPlus(corpL) && !isLegendPlus(gangL));
+check('база: порог РО выводится у цены, нулевой — нет', (() => {
+  const html = databases.itemRow(gangL), free = databases.itemRow(corpFree);
+  return html.includes('class="ro-req"') && html.includes('>60 РО</small>') && !free.includes('class="ro-req"');
+})());
 const dbList = { html: '', insertAdjacentHTML(_pos, html) { this.html += html; } };
 const dbSentinel = { innerHTML: '' };
 const dbRes = { innerHTML: '', querySelector: (s) => (s === '.list' ? dbList : null) };

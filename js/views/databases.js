@@ -1,6 +1,6 @@
 import { esc, num, RC, RARITIES, label, uniq, money, copyText } from '../core/util.js';
 import { fuzzyFilter } from '../core/fuzzy.js';
-import { RULES } from '../character/rules.js';
+import { RULES, itemRoRequirement } from '../character/rules.js';
 import { partsOf, KIND_LABEL, STAT_LABEL, statChips, droneChips } from '../modules/autoshop/parts.js';
 import { showToast } from '../core/toast.js';
 import { rulesRows } from '../core/rules-rows.js';
@@ -56,9 +56,16 @@ const arr = (v) => (Array.isArray(v) ? v.join(', ') : (v ?? ''));
 const sell = (it) => it.sell_price ?? Math.round(it.cost * RULES.sellPriceRate);
 const firstNum = (v) => { const m = String(v ?? '').match(/-?\d+/); return m ? Number(m[0]) : 0; };
 
+// Порог РО у цены: виден только когда репутация действительно требуется.
+const roReq = (it) => {
+  const ro = itemRoRequirement(it);
+  if (!(ro > 0)) return '';
+  return `<small class="ro-req" title="Требуется репутация ${num(ro)} РО">${num(ro)} РО</small>`;
+};
+
 export const itemRow = (it, controls = '', o = {}) => row(RC[it.rarity] || 'c', `<span class="tag">${esc(it.tag || '—')}</span><b>${esc(it.name)}</b>`,
   `${esc(it.rarity)} · ${esc(it.category)}${it.iconic && it.rarity !== 'Культовый' ? ' · культовый' : ''}${it.organization !== 'Общедоступно' ? ' · ' + esc(it.organization) : ''}`,
-  `${credits(o.cost ?? it.cost)}${qtyLine(o.qty)}<small class="sell">${credits(sell(it))}</small>`,
+  `${credits(o.cost ?? it.cost)}${qtyLine(o.qty)}${roReq(it)}<small class="sell">${credits(sell(it))}</small>`,
   `${controls}<p class="desc">${esc(it.description)}</p>`, o);
 
 export const cardRow = (c, controls = '', o = {}) => row(RC[c.rarity] || 'c', `<span class="tag">${esc(c.tag || '—')}</span><b>${esc(c.name)}</b>`,
@@ -67,7 +74,7 @@ export const cardRow = (c, controls = '', o = {}) => row(RC[c.rarity] || 'c', `<
   `${controls}<div class="chips">${(c.classes || []).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}${c.consumable ? '<span class="chip warn">расходуется</span>' : ''}</div>
    <p class="desc">${esc(c.mechanics)}</p>${dl([['Параметры', c.params], ['Тип урона', c.damage_type], ['Дальность', c.distance], ['Срабатывание', c.activation], ['Эффекты', c.effects], ['Испытание', c.test], ['Усиление', c.amplify], ['Сотворение', c.creation === 'Базис' ? '' : c.creation]])}`, o);
 
-const partRow = (p, o = {}) => row(RC[p.item.rarity] || 'c', `<span class="tag">${KIND_LABEL[p.stats.kind] || '?'}</span><b>${esc(p.item.name)}</b>`, esc(p.item.rarity), credits(p.item.cost),
+const partRow = (p, o = {}) => row(RC[p.item.rarity] || 'c', `<span class="tag">${KIND_LABEL[p.stats.kind] || '?'}</span><b>${esc(p.item.name)}</b>`, esc(p.item.rarity), `${credits(p.item.cost)}${roReq(p.item)}`,
   `<div class="chips">${p.drone ? `${droneChips(p.drone)}<span class="chip drone">Дрон</span>` : statChips(p.stats)}</div><p class="desc">${esc(p.stats.unique)}</p>`, o);
 
 const ITEM_SORT = {

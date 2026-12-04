@@ -47,6 +47,7 @@ details.row[open]{border-color:var(--rc,var(--c))}
 .money-num{display:inline-block;line-height:1}
 .price .money{justify-content:flex-end}
 .price .sell{font-size:.75rem}
+.price .ro-req{font-size:.72rem;line-height:1.2;color:var(--acc);white-space:normal}
 .body{padding:.3rem .9rem .9rem;border-top:1px dashed var(--line)}
 .desc{white-space:pre-wrap;max-width:75ch;margin:.6rem 0}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem 1rem;margin:.5rem 0 0;font-size:.9rem}dt{color:var(--mute)}dd{margin:0}

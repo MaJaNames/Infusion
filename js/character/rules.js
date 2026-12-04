@@ -93,6 +93,34 @@ export const bmetLimit = (ro) => {
   return 1;
 };
 
+// Требования РО для покупки предметов у организаций. 0 — покупка без репутации.
+// ГРА предметы не продаёт, поэтому требования для неё нет.
+// У корпораций есть отдельное качество «Л+»: в базе редкость «Легендарный»,
+// но в описании стоит пометка «Качество Л+» — для неё свой порог 60 РО.
+export const ITEM_RO_TABLES = Object.freeze({
+  // Банды: Хиллз и Гончие.
+  gang: Object.freeze({ 'Обычный': 0, 'Необычный': 0, 'Редкий': 15, 'Эпический': 35, 'Легендарный': 60 }),
+  // Корпорации: Ацуши и Икс-Экшен. «Л+» выше обычного «Легендарного».
+  corp: Object.freeze({ 'Обычный': 0, 'Необычный': 0, 'Редкий': 0, 'Эпический': 15, 'Легендарный': 35, 'Л+': 60 }),
+  // Чёрный Рынок: как у банд, но без вступления.
+  market: Object.freeze({ 'Обычный': 0, 'Необычный': 0, 'Редкий': 15, 'Эпический': 35, 'Легендарный': 60 }),
+});
+export const ITEM_ORGANIZATION_KIND = Object.freeze({
+  'Хиллз': 'gang', 'Гончие': 'gang',
+  'Ацуши': 'corp', 'Икс-Экшен': 'corp',
+  'Чёрный Рынок': 'market',
+});
+const LEGEND_PLUS_RE = /качеств\S*\s*л\s*\+/i;
+export const isLegendPlus = (it) => LEGEND_PLUS_RE.test(String(it?.description || ''));
+// Возвращает порог РО или null, если покупка предмета не ограничена репутацией.
+export function itemRoRequirement(it) {
+  const kind = ITEM_ORGANIZATION_KIND[it?.organization];
+  if (!kind) return null;
+  const rarity = kind === 'corp' && it?.rarity === 'Легендарный' && isLegendPlus(it) ? 'Л+' : it?.rarity;
+  const value = ITEM_RO_TABLES[kind]?.[rarity];
+  return Number.isFinite(value) ? value : null;
+}
+
 // Слоты способностей Зверя по уровню ранга. Более высокий слот может занимать
 // способность более низкой редкости: Л — О/Р/Л, Р — О/Р, О — только О.
 export const BEAST_SLOTS = Object.freeze({
