@@ -109,31 +109,28 @@ const availableManeuvers = (c, d) => {
     return !!spec && !!m.subclass_id && canonId(m.subclass_id) === spec;
   }).sort((a, b) => (Number(a.cost) || 0) - (Number(b.cost) || 0) || String(a.name).localeCompare(String(b.name), 'ru'));
 };
-// Подвкладка «Маневры»: правила начисления ОС подкласса, общие правила и сами маневры.
-function maneuversPage(c, d) {
-  const isSolo = c.class === 'Соло';
+// Тело подвкладки «Маневры» в ряду инвентаря: правила ОС подкласса, общие правила и маневры.
+function maneuversBody(c, d) {
   const spec = d.subclassMap?.get(c.specialization);
   const all = Array.isArray(d.maneuvers) ? d.maneuvers : [];
   const commonRules = all.filter((m) => m.kind === 'rule');
-  const own = availableManeuvers(c, d).filter((m) => m.kind !== 'common');
-  const common = availableManeuvers(c, d).filter((m) => m.kind === 'common');
+  const list = availableManeuvers(c, d);
+  const own = list.filter((m) => m.kind !== 'common');
+  const common = list.filter((m) => m.kind === 'common');
   const line = (m) => `<div class="line"><div><b>${num(m.cost)} ОС · ${esc(m.name)}</b><p class="desc">${esc(m.description)}</p></div></div>`;
-  if (!isSolo) return `${pageTabs()}<section class="panel"><p class="meta">Маневры Соло доступны только персонажам класса «Соло».</p></section>`;
-  return `${pageTabs()}<div class="char-layout"><div class="char-col">
-    <section class="panel"><div class="grid"><label>Специализация<select data-p="specialization"><option value="">—</option>${opts(d.subclasses, c.specialization)}</select></label></div></section>
-    ${spec ? `<section class="panel"><h2>${esc(spec.name)}</h2>
+  return `<div class="inv-tools"><label>Специализация<select data-p="specialization"><option value="">—</option>${opts(d.subclasses, c.specialization)}</select></label></div>
+    ${spec ? `<div class="panel"><h3>${esc(spec.name)}</h3>
       <p class="desc">${esc(spec.specialization)}</p>
-      <h3>Правила получения очков стиля</h3>
-      <p class="desc">${esc(spec.style_rules)}</p></section>` : '<section class="panel"><p class="meta">Выберите специализацию, чтобы увидеть её правила получения очков стиля и маневры.</p></section>'}
-    <section class="panel"><h2>Общие правила</h2>
+      <h4>Правила получения очков стиля</h4>
+      <p class="desc">${esc(spec.style_rules)}</p></div>` : '<p class="meta">Выберите специализацию, чтобы увидеть её правила получения очков стиля и маневры.</p>'}
+    <div class="panel"><h3>Общие правила</h3>
       ${commonRules.length ? commonRules.map((m) => `<p class="desc"><b>${esc(m.name)}.</b> ${esc(m.description)}</p>`).join('') : '<p class="meta">Общих правил нет.</p>'}
-      <p class="meta">Действуют всегда, не требуют способности.</p></section>
-    <section class="panel"><h2>Маневры</h2>
+      <p class="meta">Действуют всегда, не требуют способности.</p></div>
+    <div class="panel"><h3>Маневры</h3>
       ${own.length ? own.map(line).join('') : '<p class="meta">Маневры появятся после выбора специализации.</p>'}
-      <h3>Общие маневры</h3>
+      <h4>Общие маневры</h4>
       ${common.length ? common.map(line).join('') : '<p class="meta">Нужна способность «Расширение мастерства» (0x0064).</p>'}
-    </section>
-  </div></div>`;
+    </div>`;
 }
 
 const comboRows = (kind, c, d) => (kind.startsWith('abilities.')
@@ -428,13 +425,14 @@ function inventorySummary(c, d) {
   return s;
 }
 
-function inventoryTabs(c, race) {
+function inventoryTabs(c, race, d) {
   // Счётчики подвкладок тоже показывают число уникальных позиций, а не сумму qty.
   const positions = (rows) => new Set(rows.filter((e) => (Number(e.qty) || 0) > 0).map((e) => e.id)).size;
   return [
     { id: 'pockets', label: 'Хранилище', ok: true, count: positions(c.pockets) },
     { id: 'equipment', label: 'Экипировка', ok: true, count: c.equipment.length + (isKochevnik(c) && c.transport ? 1 : 0) },
     { id: 'implants', label: 'Импланты', ok: !!race?.implants_allowed, hint: 'только Поляриец и Новуссит', count: c.implants.length },
+    { id: 'maneuvers', label: 'Маневры', ok: c.class === 'Соло', hint: 'только класс Соло', count: availableManeuvers(c, d).length },
     { id: 'repository', label: 'Репозиторий', ok: race?.name === 'Новуссит', hint: 'только Новуссит', count: positions(c.repository) },
     { id: 'beasts', label: 'Способности Зверя', ok: race?.name === 'Хуманиец' && c.class === 'Зверь', hint: 'Хуманиец с классом Зверь', count: Array.isArray(c.beasts) ? c.beasts.length : 0 },
   ];
@@ -494,7 +492,7 @@ function transportPicker(c, d, tr) {
 }
 
 function inventoryPanel(c, d, r, race) {
-  const tabs = inventoryTabs(c, race);
+  const tabs = inventoryTabs(c, race, d);
   const available = tabs.filter((t) => t.ok);
   if (!available.some((t) => t.id === UI.tab)) UI.tab = available[0].id;
   const active = UI.tab;
@@ -502,7 +500,9 @@ function inventoryPanel(c, d, r, race) {
   const hidden = tabs.filter((t) => !t.ok);
   let body = '';
 
-  if (active === 'pockets') {
+  if (active === 'maneuvers') {
+    body = maneuversBody(c, d);
+  } else if (active === 'pockets') {
     const defs = itemSortDefs(true, c);
     const rows = sortRows('pockets', c.pockets.map((e, i) => { const it = d.itemMap.get(e.id); return { e, i, it, miss: !it }; }), defs);
     const storageList = storageItems(c, d);
@@ -628,10 +628,9 @@ export function inventoryText(c, d) {
 
 const statSigned = (v) => `${v > 0 ? '+' : ''}${num(v)}`;
 
-// Переключатель «Карточка / Маневры / Статы» живёт на уровне всей вкладки «Персонаж».
-const PAGE_IDS = new Set(['stats', 'maneuvers']);
+// Переключатель «Карточка / Статы» живёт на уровне всей вкладки «Персонаж».
 function pageTabs() {
-  const tabs = [['sheet', 'Карточка'], ['maneuvers', 'Маневры'], ['stats', 'Статы']];
+  const tabs = [['sheet', 'Карточка'], ['stats', 'Статы']];
   return `<div class="subtabs page-tabs" role="tablist" aria-label="Разделы персонажа">${tabs.map(([id, text]) => `<button type="button" role="tab" data-page-tab="${id}" class="${UI.page === id ? 'on' : ''}" aria-selected="${UI.page === id}">${text}</button>`).join('')}</div>
   <select class="subtabs-select" data-page-select aria-label="Раздел персонажа">${tabs.map(([id, text]) => `<option value="${id}"${UI.page === id ? ' selected' : ''}>${text}</option>`).join('')}</select>`;
 }
@@ -937,7 +936,6 @@ export function render(ctx) {
   const full = r.skillCount >= r.skillLimit;
   const issues = Object.entries(r.statIssues);
 
-  if (UI.page === 'maneuvers') return maneuversPage(c, d);
   if (UI.page === 'stats') return `${pageTabs()}${statsPanel(c, d)}`;
 
   return `${pageTabs()}<div class="char-layout">
@@ -1052,8 +1050,8 @@ export function bind(root, ctx) {
   };
   root.onchange = (e) => {
     if (e.target.dataset.pageSelect !== undefined) {
-      UI.page = PAGE_IDS.has(e.target.value) ? e.target.value : 'sheet';
-      ctx.route?.(UI.page === 'sheet' ? UI.tab : UI.page);
+      UI.page = e.target.value === 'stats' ? 'stats' : 'sheet';
+      ctx.route?.(UI.page === 'stats' ? 'stats' : UI.tab);
       ctx.rerender();
       return;
     }
@@ -1234,8 +1232,8 @@ export function bind(root, ctx) {
   root.onclick = (e) => {
     const pageTab = e.target.closest('[data-page-tab]');
     if (pageTab) {
-      UI.page = PAGE_IDS.has(pageTab.dataset.pageTab) ? pageTab.dataset.pageTab : 'sheet';
-      ctx.route?.(UI.page === 'sheet' ? UI.tab : UI.page);
+      UI.page = pageTab.dataset.pageTab === 'stats' ? 'stats' : 'sheet';
+      ctx.route?.(UI.page === 'stats' ? 'stats' : UI.tab);
       ctx.rerender();
       return;
     }
@@ -1432,14 +1430,13 @@ export function bind(root, ctx) {
   installComboClose();
 }
 
-// Подссылки вида #char/beasts открывают вкладку инвентаря,
-// #char/stats — сводку статов, #char/maneuvers — правила и маневры Соло.
-const TAB_IDS = new Set(['pockets', 'equipment', 'implants', 'repository', 'beasts']);
+// Подссылки вида #char/beasts открывают нужную вкладку инвентаря, #char/stats — сводку статов.
+const TAB_IDS = new Set(['pockets', 'equipment', 'implants', 'repository', 'beasts', 'maneuvers']);
 export function setRoute(sub) {
-  if (PAGE_IDS.has(sub)) { UI.page = sub; return; }
+  if (sub === 'stats') { UI.page = 'stats'; return; }
   // Пустой подраздел не сбрасывает выбор: при возврате на вкладку остаётся последняя подвкладка.
   if (TAB_IDS.has(sub)) { UI.page = 'sheet'; UI.tab = sub; }
 }
 export function currentRoute() {
-  return PAGE_IDS.has(UI.page) ? UI.page : UI.tab;
+  return UI.page === 'stats' ? 'stats' : UI.tab;
 }
