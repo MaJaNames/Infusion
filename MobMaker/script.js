@@ -321,11 +321,9 @@ function applyUnitModeUI() {
     document.body.classList.toggle("character-mode", character);
 
     const hpInput = document.getElementById("statHp");
-    if (hpInput) {
-        hpInput.readOnly = character;
-        hpInput.title = character ? "Рассчитывается по рангу и Телосложению" : "";
-    }
+    if (hpInput) hpInput.title = character ? "По умолчанию рассчитывается по рангу и Телосложению" : "";
     if (character) updateAutoMaxHp();
+    else if (hpInput) hpInput.readOnly = false;
 
     const modeSelect = document.getElementById("unitMode");
     if (modeSelect && modeSelect.value !== unitMode) modeSelect.value = unitMode;
@@ -348,28 +346,45 @@ function rankInfo(level) {
 
 function updateAutoMaxHp() {
     if (unitMode !== "character") return;
-    const hpInput = document.getElementById("statHp");
-    if (!hpInput) return;
 
     const rankLevel = Math.min(10, Math.max(1, readNum("charRank", 1)));
     const rank = rankInfo(rankLevel);
     const hpBase = Number(rank?.hp_base) || 0;
+    const rankHint = document.getElementById("rankHpHint");
+    if (rankHint) rankHint.textContent = rank ? `базовое ОЗ: ${hpBase}` : "";
     const constitutionInput = [...document.querySelectorAll(".attr-input")].find(inp => inp.dataset.name === "Телосложение");
     const constitution = Number(constitutionInput?.value) || 0;
-    const maxHp = hpBase + constitution * HP_PER_CONSTITUTION;
+    const standardHp = hpBase + constitution * HP_PER_CONSTITUTION;
 
-    hpInput.value = maxHp;
-    const hint = document.getElementById("autoHpHint");
-    if (hint) hint.textContent = ` ранг ${rankLevel}${rank ? ` · ${esc(rank.name)}` : ""}: ${hpBase} + ${constitution} × ${HP_PER_CONSTITUTION} = ${maxHp}`;
-
-    const kronosInput = document.getElementById("charKronos");
-    const kronosMaxHint = document.getElementById("kronosMaxHint");
-    if (kronosInput && rank) {
-        kronosInput.max = Number(rank.kronos_max) || 0;
-        const value = Number(kronosInput.value) || 0;
-        if (value > Number(kronosInput.max)) kronosInput.value = kronosInput.max;
+    const hpManual = Boolean(document.getElementById("hpManual")?.checked);
+    const hpInput = document.getElementById("statHp");
+    if (hpInput) {
+        hpInput.readOnly = !hpManual;
+        if (!hpManual) hpInput.value = standardHp;
     }
-    if (kronosMaxHint) kronosMaxHint.textContent = rank ? `макс. ${rank.kronos_max}` : "";
+    const hpHint = document.getElementById("autoHpHint");
+    if (hpHint) {
+        hpHint.textContent = hpManual
+            ? `своё значение · стандарт: ${standardHp}`
+            : `ранг ${rankLevel}${rank ? ` · ${rank.name}` : ""}: ${hpBase} + ${constitution} × ${HP_PER_CONSTITUTION} = ${standardHp}`;
+    }
+
+    const kronosManual = Boolean(document.getElementById("kronosManual")?.checked);
+    const rankKronosMax = Number(rank?.kronos_max) || 0;
+    const kronosMaxInput = document.getElementById("kronosMax");
+    const kronosMaxWrap = document.getElementById("kronosMaxWrap");
+    if (kronosMaxWrap) kronosMaxWrap.hidden = !kronosManual;
+    if (kronosMaxInput && !kronosManual) kronosMaxInput.value = rankKronosMax;
+
+    const customKronosMax = Math.max(0, Number(kronosMaxInput?.value) || 0);
+    const kronosMax = kronosManual ? customKronosMax : rankKronosMax;
+    const kronosInput = document.getElementById("charKronos");
+    if (kronosInput) {
+        kronosInput.max = kronosMax;
+        if ((Number(kronosInput.value) || 0) > kronosMax) kronosInput.value = kronosMax;
+    }
+    const kronosHint = document.getElementById("kronosMaxHint");
+    if (kronosHint) kronosHint.textContent = kronosManual ? `своя макс. ${kronosMax}` : `макс. ${kronosMax}`;
 }
 
 function readCachedGameData() {
@@ -2376,6 +2391,7 @@ function renderOutput() {
     const rank = Math.min(10, Math.max(1, readNum("charRank", 1)));
     const rankRow = rankInfo(rank);
     const kronos = readNum("charKronos", 0);
+    const kronosMax = Math.max(0, Number(document.getElementById("charKronos")?.max) || 0);
 
     const hp = readNum("statHp", 0);
     const extraHp = readNum("statExtraHp", 0);
@@ -2407,7 +2423,7 @@ function renderOutput() {
     updateOutputBudgetHint();
 
     const outData = {
-        name, tier, type, role, rank, rankName: rankRow ? rankRow.name : "", kronos,
+        name, tier, type, role, rank, rankName: rankRow ? rankRow.name : "", kronos, kronosMax,
         hp, extraHp, defP, defA, ukl, od, op, resType, resActive, notes,
         attrs, immunityNames, passiveNames, weaknessNames,
         unitMode, gear: gearSnapshot
@@ -2438,7 +2454,7 @@ function buildPlainText(data) {
     if (data.role) lines.push(`Роль: ${data.role}`);
     if (isCharacter) {
         lines.push(`- Ранг: ${data.rank}${data.rankName ? ` (${data.rankName})` : ""}`);
-        lines.push(`- Кронос: ${data.kronos}`);
+        lines.push(`- Кронос: ${data.kronos} / ${data.kronosMax}`);
     }
 
     if (data.attrs.length) lines.push(`- Характеристики: ${data.attrs.map(attr => `${attr.name}: ${attr.value}`).join(", ")}`);
@@ -2536,7 +2552,7 @@ function buildOutputHtml(data) {
     const isCharacter = data.unitMode === "character";
     const statTiles = [
         isCharacter ? statTile("Ранг", data.rankName ? `${data.rank} · ${data.rankName}` : String(data.rank), "rank") : "",
-        isCharacter ? statTile("Кронос", data.kronos, "kronos") : "",
+        isCharacter ? statTile("Кронос", `${data.kronos} / ${data.kronosMax}`, "kronos") : "",
         statTile("ОЗ", `${data.hp}/${data.hp}`, "hp"),
         data.extraHp > 0 ? statTile("Доп.ОЗ", `${data.extraHp}/${data.extraHp}`, "hp") : "",
         statTile("Деф(П)", signed(data.defP), "def"),
@@ -2770,11 +2786,14 @@ function getCurrentState() {
     });
 
     return {
-        v: 7,
+        v: 8,
         unitMode,
         name: document.getElementById("mobName").value,
         rank: readNum("charRank", 1),
+        hpManual: Boolean(document.getElementById("hpManual")?.checked),
         kronos: readNum("charKronos", 0),
+        kronosManual: Boolean(document.getElementById("kronosManual")?.checked),
+        kronosMax: readNum("kronosMax", 0),
         tier: document.getElementById("mobTier").value,
         type: document.getElementById("mobType").value,
         role: document.getElementById("mobRole").value,
@@ -2822,7 +2841,12 @@ function applyState(state) {
     setInputValue("mobType", state.type || "Моб");
     setInputValue("mobRole", state.role || "");
     setInputValue("charRank", Math.min(10, Math.max(1, Number(state.rank) || 1)));
+    const hpManual = document.getElementById("hpManual");
+    if (hpManual) hpManual.checked = Boolean(state.hpManual);
+    const kronosManual = document.getElementById("kronosManual");
+    if (kronosManual) kronosManual.checked = Boolean(state.kronosManual);
     setInputValue("charKronos", Math.max(0, Number(state.kronos) || 0));
+    setInputValue("kronosMax", Math.max(0, Number(state.kronosMax) || 0));
     setInputValue("statHp", state.hp || 1000);
     setInputValue("statExtraHp", state.extraHp ?? 0);
     setInputValue("statDefP", state.defP ?? 0);
@@ -3018,7 +3042,12 @@ function addNewTab() {
     setInputValue("mobRole", "");
     setInputValue("mobNotes", "");
     setInputValue("charRank", 1);
+    const hpManual = document.getElementById("hpManual");
+    if (hpManual) hpManual.checked = false;
+    const kronosManual = document.getElementById("kronosManual");
+    if (kronosManual) kronosManual.checked = false;
     setInputValue("charKronos", 0);
+    setInputValue("kronosMax", 0);
 
     setInputValue("statHp", 0);
     setInputValue("statExtraHp", 0);
@@ -3078,7 +3107,12 @@ function clearCurrentMob() {
     setInputValue("mobRole", "");
     setInputValue("mobNotes", "");
     setInputValue("charRank", 1);
+    const hpManual = document.getElementById("hpManual");
+    if (hpManual) hpManual.checked = false;
+    const kronosManual = document.getElementById("kronosManual");
+    if (kronosManual) kronosManual.checked = false;
     setInputValue("charKronos", 0);
+    setInputValue("kronosMax", 0);
 
     // Сбрасываем боевые параметры в ноль
     setInputValue("statHp", 0);

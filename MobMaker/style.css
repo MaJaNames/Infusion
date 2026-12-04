@@ -95,6 +95,48 @@ label {
     margin-bottom: 4px;
 }
 
+.field-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 18px;
+}
+
+.field-head > label:first-child { margin-bottom: 0; }
+
+.manual-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-size: 0.64rem;
+    font-weight: normal;
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.manual-toggle input { width: auto; margin: 0; accent-color: var(--accent); }
+
+.field-meta {
+    display: block;
+    min-height: 14px;
+    margin-top: 3px;
+    font-size: 0.66rem;
+    line-height: 1.2;
+    font-weight: normal;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.manual-max { margin-top: 6px; }
+.manual-max label { font-size: 0.64rem; text-transform: none; letter-spacing: 0; margin-bottom: 3px; }
+
 input[type="text"], input[type="number"], select, textarea {
     width: 100%;
     background: var(--bg-input);
@@ -659,6 +701,7 @@ pre {
     font-size: 0.95rem;
     font-weight: 700;
     color: var(--text-main);
+    overflow-wrap: anywhere;
 }
 
 .stat-tile.hp { border-left: 3px solid var(--ok-color); }
