@@ -85,6 +85,7 @@ const ITEM_SORT = {
   organization: sdef('Организация', (it) => it.organization),
   iconic: sdef('Культовый', (it) => it.iconic, cmpBool),
   cost: sdef('Цена', (it) => it.cost, cmpNum),
+  ro: sdef('РО покупки', (it) => itemRoRequirement(it) ?? 0, cmpNum),
   sell: sdef('Цена продажи', (it) => sell(it), cmpNum),
   id: sdef('ID', (it) => it.id),
 };
@@ -117,6 +118,7 @@ const PART_SORT = {
   kind: sdef('Тип детали', (p) => KIND_LABEL[p.stats.kind] || ''),
   rarity: sdef('Редкость', (p) => p.item.rarity, cmpRarity),
   cost: sdef('Цена', (p) => p.item.cost, cmpNum),
+  ro: sdef('РО покупки', (p) => itemRoRequirement(p.item) ?? 0, cmpNum),
   hp: sdef(STAT_LABEL.hp, (p) => p.stats.hp, cmpNum),
   extraHp: sdef(STAT_LABEL.extraHp, (p) => p.stats.extraHp, cmpNum),
   defP: sdef(STAT_LABEL.defP, (p) => p.stats.defP, cmpNum),
@@ -153,7 +155,7 @@ const RULE_SORT = {
 const SORT_GROUPS = {
   items: [
     ['Основное', ['name', 'tag', 'rarity', 'category', 'organization', 'iconic']],
-    ['Цены', ['cost', 'sell']],
+    ['Цены', ['cost', 'ro', 'sell']],
     ['Служебное', ['id']],
   ],
   cards: [
@@ -164,7 +166,7 @@ const SORT_GROUPS = {
     ['Служебное', ['id']],
   ],
   parts: [
-    ['Основное', ['name', 'kind', 'rarity', 'cost', 'unique', 'id']],
+    ['Основное', ['name', 'kind', 'rarity', 'cost', 'ro', 'unique', 'id']],
     ['Защита и ход', ['hp', 'extraHp', 'defP', 'evasion', 'screen', 'flight', 'speed']],
     ['Бой', ['atk', 'accuracy', 'avx', 'cd', 'kc', 'ksh', 'act', 'range']],
     ['Комплектация', ['seats', 'weaponSlots', 'heavySlots']],
@@ -384,10 +386,10 @@ export function render(ctx) {
       </div>`;
   return `<div class="tabs db-tabs">${TABS.map(([id, t]) => `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}">${t}</button>`).join('')}</div>
     <select class="tabs-select" data-tab-select="1" aria-label="Раздел базы данных">${TABS.map(([id, t]) => `<option value="${id}"${S.tab === id ? ' selected' : ''}>${t}</option>`).join('')}</select>
-    <div class="toolbar db-toolbar"><input type="search" data-k="q" placeholder="Поиск" value="${esc(S.q)}"><button type="button" class="inv-mode${S.invMode ? ' on' : ''}" data-inv-mode aria-pressed="${S.invMode}" title="Показывает счётчик в строках; клик по строке тоже добавляет 1 шт.">＋ В инвентарь</button><button type="button" class="filters-btn" data-filters-open aria-expanded="false">Фильтры</button>
+    <div class="toolbar db-toolbar"><input type="search" data-k="q" placeholder="Поиск" value="${esc(S.q)}"><button type="button" class="inv-mode${S.invMode ? ' on' : ''}" data-inv-mode aria-pressed="${S.invMode}" title="Показывает счётчик в строках; клик по строке тоже добавляет 1 шт.">＋ В инвентарь</button><button type="button" class="filters-btn" data-filters-open aria-expanded="false" title="Открыть фильтры">Фильтры</button>${sortBar(S.tab)}
       <div class="db-filters" data-filters-panel>
-        <div class="filters-head"><b>Фильтры и сортировка</b><button type="button" class="x" data-filters-close title="Закрыть">✕</button></div>
-        ${filterDefs(d, S.tab).map((f) => multi(f.k, f.label, f.options, cur[f.k])).join('')}${sortBar(S.tab)}
+        <div class="filters-head"><b>Фильтры</b><button type="button" class="x" data-filters-close title="Закрыть">✕</button></div>
+        ${filterDefs(d, S.tab).map((f) => multi(f.k, f.label, f.options, cur[f.k])).join('')}
         <label class="db-show-ids"><input type="checkbox" data-show-ids${S.showIds ? ' checked' : ''}> Показывать ID</label>
         <label class="db-show-ids"><input type="checkbox" data-fav-only${S.favOnly[S.tab] ? ' checked' : ''}> ★ Только избранное</label>
         <button type="button" class="filters-apply" data-filters-close>Готово</button>

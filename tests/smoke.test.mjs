@@ -501,6 +501,16 @@ databases.setRoute(filteredRoute);
 const restoredDb = databases.render(ctx);
 check('база: ссылка восстанавливает фильтры', restoredDb.includes('value="тест"')
   && restoredDb.includes(`data-value="${esc(deepCat)}"`) && restoredDb.includes('<option value="cost" selected>'));
+check('база: сортировка по РО есть у предметов и деталей', dbHtml.includes('<option value="ro">РО покупки</option>')
+  && partsDb.includes('<option value="ro">РО покупки</option>'));
+databases.setRoute('items?sort=ro&dir=-1');
+const roSorted = databases.render(ctx);
+const firstRoRow = roSorted.slice(roSorted.indexOf('<details'), roSorted.indexOf('</summary>'));
+check('база: сортировка по РО — сверху предметы с 60 РО', firstRoRow.includes('>60 РО</small>'));
+databases.setRoute('parts?sort=ro&dir=-1');
+const roParts = databases.render(ctx);
+const firstRoPart = roParts.slice(roParts.indexOf('<details'), roParts.indexOf('</summary>'));
+check('база: детали сортируются по РО — сверху 35 РО', firstRoPart.includes('>35 РО</small>'));
 databases.setRoute('items');
 
 // Несколько значений в одном фильтре: ИЛИ внутри, И между фильтрами.
