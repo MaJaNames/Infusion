@@ -1369,5 +1369,14 @@ const mvNotSolo = character.render({ ...ctx, data: soloD, char: { ...soloChar, c
 check('маневры: подвкладка не для других классов', !mvNotSolo.includes('data-itab="maneuvers"')
   && !mvNotSolo.includes('Правила получения очков стиля'));
 
+// Удаление способности кнопкой: слот очищается, остальные не сдвигаются.
+const abRem = { ...blankChar(), abilities: [d.abilities[0].id, d.abilities[1].id, null, null, null, null, null, null, null] };
+const abRoot = { addEventListener() {}, querySelector: () => null };
+character.bind(abRoot, { ...ctx, char: abRem });
+check('способности: кнопка удаления есть в слоте', character.render({ ...ctx, char: abRem }).includes('data-del="abilities.0"'));
+abRoot.onclick({ target: { closest: (s) => (s === '[data-del]' ? { dataset: { del: 'abilities.0' } } : null) } });
+check('способности: удаление очищает слот, не сдвигая остальные', abRem.abilities[0] === null
+  && abRem.abilities[1] === d.abilities[1].id && abRem.abilities.length === 9);
+
 console.log(fail ? `Ошибок: ${fail}` : 'Всё в порядке');
 process.exit(fail ? 1 : 0);

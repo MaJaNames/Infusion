@@ -459,7 +459,7 @@ function abilityCombo(id, i, d, cls, c) {
         <input type="search" class="combo-search" data-combo-search="${key}" placeholder="Поиск…" autocomplete="off" aria-label="Поиск: ${esc(hint)}">
         <div class="combo-list" role="listbox" aria-label="${esc(hint)}" data-combo-list="${key}"></div>
       </div>
-    </div></div>${chosen ? `<p class="desc meta">${esc(chosen.description)}</p>` : ''}`;
+    </div>${chosen ? del('abilities', i) : ''}</div>${chosen ? `<p class="desc meta">${esc(chosen.description)}</p>` : ''}`;
 }
 
 function transportPicker(c, d, tr) {
@@ -1350,6 +1350,9 @@ export function bind(root, ctx) {
         const id = c.implants[idx];
         c.implants.splice(idx, 1);
         if (id && !c.implants.includes(id) && Array.isArray(c.clinicImplants)) c.clinicImplants = c.clinicImplants.filter((x) => x !== id);
+      } else if (kind === 'abilities') {
+        // Девять слотов фиксированы: удаление очищает слот, а не сдвигает остальные.
+        c.abilities[idx] = null;
       } else c[kind].splice(idx, 1);
       if (c.storage && !c.pockets.some((x) => x.id === c.storage)) c.storage = null;
       done();
@@ -1358,13 +1361,15 @@ export function bind(root, ctx) {
         const name = kind === 'beasts'
           ? (d.beasts.find((b) => b.id === id)?.name || id)
           : kind === 'skills' ? d.skillMap.get(id)?.name
-            : kind === 'repository' ? d.cardMap.get(id)?.name
-              : d.itemMap.get(id)?.name;
+            : kind === 'abilities' ? d.abilityMap.get(id)?.name
+              : kind === 'repository' ? d.cardMap.get(id)?.name
+                : d.itemMap.get(id)?.name;
         showToast(`Удалено: ${name || 'запись'}`, {
           label: 'Отменить',
           onAction: () => {
             if (!Array.isArray(c[kind])) return;
-            c[kind].splice(Math.min(idx, c[kind].length), 0, removed);
+            if (kind === 'abilities') c.abilities[idx] = removed;
+            else c[kind].splice(Math.min(idx, c[kind].length), 0, removed);
             if (prevClinic) c.clinicImplants = prevClinic;
             if (prevStorage) c.storage = prevStorage;
             done();
