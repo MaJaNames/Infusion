@@ -56,7 +56,9 @@ const idMap = (rows) => {
 export function indexData(d) {
   const items = canonRows(d.items), cards = canonRows(d.cards), skills = canonRows(d.skills), abilities = canonRows(d.abilities);
   const beasts = canonRows(d.beasts), traits = canonRows(d.traits), essences = canonRows(d.essences), races = canonRows(d.races);
-  return { ...d, items, cards, skills, abilities, beasts, traits, essences, races,
+  const subclasses = canonRows(d.subclasses), maneuvers = canonRows(d.maneuvers);
+  return { ...d, items, cards, skills, abilities, beasts, traits, essences, races, subclasses, maneuvers,
     itemMap: idMap(items), cardMap: idMap(cards), skillMap: idMap(skills), abilityMap: idMap(abilities), traitMap: idMap(traits),
-    essenceMap: idMap(essences), raceMap: idMap(races), rankMap: map(d.ranks, 'level'), statMap: map(d.stats, 'key') };
+    essenceMap: idMap(essences), raceMap: idMap(races), subclassMap: idMap(subclasses), maneuverMap: idMap(maneuvers),
+    rankMap: map(d.ranks, 'level'), statMap: map(d.stats, 'key') };
 }

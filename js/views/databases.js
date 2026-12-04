@@ -36,9 +36,9 @@ const S = {
 const BATCH = { items: 40, cards: 40, parts: 40, rules: 30 };
 const shownCount = (kind) => S.shown[kind] ?? BATCH[kind];
 const resetShown = (kind) => { S.shown[kind] = BATCH[kind]; };
-const RULE_GROUPS = ['Константы', 'Способности', 'Зверь', 'Черта', 'Навыки'];
+const RULE_GROUPS = ['Константы', 'Способности', 'Маневры', 'Зверь', 'Черта', 'Навыки'];
 const RULE_GROUP_RANK = new Map(RULE_GROUPS.map((g, i) => [g, i]));
-const RULE_SUB_RANK = new Map([['Ранги', 0], ['Сущности', 1], ['Способности', 2], ['Мутации', 3], ['Черты', 4]]);
+const RULE_SUB_RANK = new Map([['Ранги', 0], ['Сущности', 1], ['Способности', 2], ['Мутации', 3], ['Общие правила', 4], ['Общие маневры', 5], ['Черты', 6]]);
 
 const dl = (pairs) => `<dl>${pairs.filter(([, v]) => v && v.length).map(([k, v]) => `<dt>${k}</dt><dd>${esc(Array.isArray(v) ? v.join(', ') : v)}</dd>`).join('')}</dl>`;
 const row = (cls, title, meta, price, body, o = {}) => `<details class="row ${cls}${o.permalink ? ' is-permalink' : ''}"${o.openKey ? ` data-row="${esc(o.openKey)}"` : ''}${o.open ? ' data-deep-open="1" open' : ''}><summary><div>${o.ord ? `<span class="row-no" title="Порядковый номер в data.json">#${num(o.ord)}</span>` : ''}${title}<div class="meta">${meta}${o.id ? ` <span class="row-id" title="ID в БД">ID ${esc(o.id)}</span>` : ''}</div></div><span class="row-side">${o.badge || ''}${o.fav ? `<button type="button" class="row-fav${isFavorite(o.fav.kind, o.fav.id) ? ' on' : ''}" data-fav="${esc(favoriteKey(o.fav.kind, o.fav.id))}" title="В избранное" aria-label="В избранное">★</button>` : ''}${o.inv ? `<span class="row-inv" title="Инвентарь персонажа"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-delta="-1"${o.inv.qty ? '' : ' disabled'} title="Убрать 1 шт." aria-label="Убрать 1 шт. из инвентаря">−</button><input class="inv-qty" type="number" min="0" max="9999" step="1" inputmode="numeric" data-inv-qty="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" value="${o.inv.qty}" aria-label="Количество в инвентаре"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-delta="1" title="Добавить 1 шт." aria-label="Добавить 1 шт. в инвентарь">+</button></span>` : ''}<span class="price">${price}</span>${o.share ? `<button type="button" class="row-share" data-share="${esc(o.share)}" title="${esc(o.shareTitle || 'Скопировать ссылку')}" aria-label="${esc(o.shareTitle || 'Скопировать ссылку')}">🔗</button>` : ''}</span></summary><div class="body">${body}</div></details>`;
@@ -206,7 +206,7 @@ function sortRows(kind, rows, scores = null) {
   });
 }
 
-const RULE_COLOR = { 'Ранг': 'c', 'Сущность': 'e', 'Способность': 'u', 'Мутация': 'u', 'Зверь': 'r', 'Черта': 'l', 'Навык': 'c' };
+const RULE_COLOR = { 'Ранг': 'c', 'Сущность': 'e', 'Способность': 'u', 'Мутация': 'u', 'Подкласс': 'u', 'Маневр': 'r', 'Правило': 'e', 'Зверь': 'r', 'Черта': 'l', 'Навык': 'c' };
 const ruleRow = (r, o = {}) => row(r.rc || RULE_COLOR[r.type] || 'c', `<span class="tag">${esc(r.sub || r.type)}</span><b>${esc(r.name)}</b>`,
   `${esc(r.group)}${r.detail ? ' · ' + esc(r.detail) : ''}${r.rarity ? ' · ' + esc(r.rarity) : ''}`, '',
   `<p class="desc">${esc(r.description)}</p>`, o);

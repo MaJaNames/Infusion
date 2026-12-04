@@ -20,7 +20,7 @@ export function pruneMissing(ctx) {
 
   const items = setOf(d.items), cards = setOf(d.cards), skills = setOf(d.skills);
   const abilities = setOf(d.abilities), traits = setOf(d.traits), essences = setOf(d.essences);
-  const races = setOf(d.races), beasts = setOf(d.beasts);
+  const races = setOf(d.races), beasts = setOf(d.beasts), subclasses = setOf(d.subclasses);
   const beforeChar = JSON.parse(JSON.stringify(c));
   const beforeGarage = JSON.parse(JSON.stringify(G));
   const beforeRobots = JSON.parse(JSON.stringify(R));
@@ -33,6 +33,8 @@ export function pruneMissing(ctx) {
   for (const [key, set, group] of [['race', races, 'раса'], ['trait', traits, 'черта'], ['essence', essences, 'сущность']]) {
     if (c[key] && !valid(set, c[key])) { c[key] = null; bump(group, 1); }
   }
+  // Пока снимок без новых таблиц, чистить специализацию нельзя — иначе потеряем валидную ссылку.
+  if (subclasses.size && c.specialization && !valid(subclasses, c.specialization)) { c.specialization = null; bump('специализация', 1); }
   was = (c.skills || []).length;
   if (Array.isArray(c.skills)) c.skills = c.skills.filter((s) => s && valid(skills, s.id));
   countDiff('навыки', was, (c.skills || []).length);

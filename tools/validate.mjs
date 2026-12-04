@@ -12,7 +12,8 @@ const err = (m) => { errors++; console.error('ОШИБКА:', m); };
 const catalogues = [
   ['items', data.items, (x) => x.id], ['cards', data.cards, (x) => x.id], ['skills', data.skills, (x) => x.id],
   ['abilities', data.abilities, (x) => x.id], ['beasts', data.beasts, (x) => x.id], ['traits', data.traits, (x) => x.id],
-  ['essences', data.essences, (x) => x.id], ['ranks', data.ranks, (x) => x.level], ['races', data.races, (x) => x.id],
+  ['essences', data.essences, (x) => x.id], ['subclasses', data.subclasses, (x) => x.id], ['maneuvers', data.maneuvers, (x) => x.id],
+  ['ranks', data.ranks, (x) => x.level], ['races', data.races, (x) => x.id],
   ['classes', data.classes, (x) => x.name], ['stats', data.stats, (x) => x.key], ['slots', data.slots, (x) => x.tag],
   ['implant_combos', data.implant_combos, (x) => x.name],
 ];
@@ -52,6 +53,7 @@ for (const f of files) {
   if (c.race) need(data.raceMap, c.race, 'раса');
   if (c.trait) need(data.traitMap, c.trait, 'черта');
   if (c.essence) need(data.essenceMap, c.essence, 'сущность');
+  if (c.specialization) need(data.subclassMap, c.specialization, 'специализация');
   if (c.class && !data.classes.some((x) => x.name === c.class)) err(`${f}: класс «${c.class}» не из списка`);
   (c.skills || []).forEach((s) => need(data.skillMap, s.id, 'навык'));
   (c.abilities || []).forEach((a) => a && need(data.abilityMap, a, 'способность'));

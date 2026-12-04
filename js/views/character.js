@@ -6,6 +6,7 @@ import {
   BEAST_SLOTS, BEAST_RARITIES, BEAST_EXTRA_L_ABILITY, ROBOT_IMPLANTS,
 } from '../character/rules.js';
 import { exportChar, importChar, blankChar, charToCode, codeToChar } from '../core/storage.js';
+import { canonId } from '../core/ids.js';
 import { showToast } from '../core/toast.js';
 import {
   collectCharacterStats, CHAR_STAT_LABELS, CHAR_STAT_ORDER, STAT_SOURCE_TYPE_LABEL,
@@ -95,6 +96,19 @@ function abilityRows(d, cls, c, slot = -1) {
 // На телефоне нативный select тоже получает группы, как выпадающий список на ПК.
 const abilityOptions = (d, id, cls, c, slot) => groupedRows(abilityRows(d, cls, c, slot)).map(([g, list]) =>
   `<optgroup label="${esc(g)}">${list.map((r) => `<option value="${esc(r.id)}"${r.id === id ? ' selected' : ''}>${esc(r.text)}</option>`).join('')}</optgroup>`).join('');
+
+// Маневры Соло: 5 маневров выбранной специализации плюс 6 общих,
+// если взята открывающая способность (у неё ability_id в maneuvers).
+const availableManeuvers = (c, d) => {
+  const list = Array.isArray(d.maneuvers) ? d.maneuvers : [];
+  const spec = c.specialization ? canonId(c.specialization) : null;
+  const picked = (c.abilities || []).filter(Boolean).map(canonId);
+  return list.filter((m) => {
+    if (m.kind === 'rule') return false;
+    if (m.kind === 'common') return !!m.ability_id && picked.includes(canonId(m.ability_id));
+    return !!spec && !!m.subclass_id && canonId(m.subclass_id) === spec;
+  }).sort((a, b) => (Number(a.cost) || 0) - (Number(b.cost) || 0) || String(a.name).localeCompare(String(b.name), 'ru'));
+};
 const comboRows = (kind, c, d) => (kind.startsWith('abilities.')
   ? abilityRows(d, c.class, c, Number(kind.slice('abilities.'.length)))
   : adderRows(kind, c, d));
@@ -678,12 +692,17 @@ function printSheet(c, d, r, stats, race, trait) {
   const abilityList = abilities.length
     ? `<ul class="print-list">${abilities.map((a) => `<li><b>${esc(a.name)}</b>${a.kind === 'mutation' ? ' (мутация)' : ''}${a.description ? ` — ${esc(a.description)}` : ''}</li>`).join('')}</ul>`
     : '<p class="meta">Способности не выбраны.</p>';
+  const spec = d.subclassMap?.get(c.specialization)?.name;
+  const mvs = availableManeuvers(c, d);
+  const maneuverList = mvs.length
+    ? `<ul class="print-list">${mvs.map((m) => `<li><b>${num(m.cost)} ОС · ${esc(m.name)}</b>${m.description ? ` — ${esc(m.description)}` : ''}</li>`).join('')}</ul>`
+    : '';
   const roLine = RO_FACTIONS.map((f) => `${esc(f)} ${num(c.ro?.[f])} (${esc(RO_STATUS_LABEL[c.roStatus?.[f]] || '—')}, ранг ${roRankText(roRank(Number(c.ro?.[f]) || 0))})`).join('; ');
   const notes = String(c.notes || '').trim();
   const issues = Object.entries(r.statIssues);
   return `<section class="print-sheet" aria-hidden="true">
     <h1>${esc(c.name || 'Без имени')}</h1>
-    <p class="print-meta">${[c.player && `Игрок: ${c.player}`, race?.name, `Ранг ${r.rankLevel}`, c.class, trait?.name].filter(Boolean).map(esc).join(' · ')}</p>
+    <p class="print-meta">${[c.player && `Игрок: ${c.player}`, race?.name, `Ранг ${r.rankLevel}`, c.class, trait?.name, spec && `Специализация: ${spec}`].filter(Boolean).map(esc).join(' · ')}</p>
     <div class="print-grid">
       <div><span>Свободные очки</span><b>${num(r.freePoints.value)}</b></div>
       <div><span>Макс. ОЗ</span><b>${num(r.hpMax.value)}</b></div>
@@ -697,6 +716,7 @@ function printSheet(c, d, r, stats, race, trait) {
     ${skillRows}
     <h2>Способности и мутации</h2>
     ${abilityList}
+    ${maneuverList ? `<h2>Маневры</h2>${maneuverList}` : ''}
     <h2>РО</h2>
     <p class="print-ro">${roLine}</p>
     ${notes ? `<h2>Заметки</h2><p class="print-notes">${esc(notes)}</p>` : ''}
@@ -854,6 +874,9 @@ export function render(ctx) {
   if (!isNovus && c.essence) c.essence = null;
   const classes = allowedClasses(c.race, d.classes);
   if (!classes.some((x) => x.name === c.class)) c.class = classes[0]?.name || '';
+  const isSolo = c.class === 'Соло';
+  if (!isSolo && c.specialization) c.specialization = null;
+  const mvs = availableManeuvers(c, d);
   // Транспорт доступен только Кочевнику и только пока машина есть в гараже.
   if (!isKochevnik(c)) c.transport = null;
   else if (c.transport && !G.vehicles.some((v) => v.id === c.transport)) c.transport = null;
@@ -896,7 +919,8 @@ export function render(ctx) {
         <label>Ранг<select data-p="rank" data-n="1">${opts(d.ranks, c.rank, rankText, (x) => x.level)}</select></label>
         <label>Класс<select data-p="class">${opts(classes, c.class, (x) => x.name, (x) => x.name)}</select></label>
         <label>Черта<select data-p="trait"><option value="">—</option>${opts(d.traits, c.trait)}</select></label>
-        ${isNovus ? `<label>Сущность<select data-p="essence"><option value="">—</option>${opts(d.essences, c.essence)}</select></label>` : ''}</div>
+        ${isNovus ? `<label>Сущность<select data-p="essence"><option value="">—</option>${opts(d.essences, c.essence)}</select></label>` : ''}
+        ${isSolo ? `<label>Специализация<select data-p="specialization"><option value="">—</option>${opts(d.subclasses, c.specialization)}</select></label>` : ''}</div>
         ${race && !race.has_kronos ? `<p class="meta">${esc(race.name)}: Кроноса нет (справочно, расчёт не блокируется).</p>` : ''}
         ${trait ? `<p class="desc meta">${esc(trait.description)}</p>` : ''}</section>
       <section class="panel"><div class="grid">${ovFreePointsBonus('Свободные очки', 'overrides.freePointsBonus', r.freePoints, bonus)}${ov('Макс. ОЗ', 'overrides.hpMax', r.hpMax)}${ov('Макс. Кронос', 'overrides.kronosMax', r.kronosMax)}</div></section>
@@ -908,6 +932,10 @@ export function render(ctx) {
         ${full ? `<p class="meta bad">Лимит навыков: ${r.skillLimit} (4 × ранг ${r.rankLevel}).</p>` : ''}
         ${r.skills.map((s) => skillRow(s, d)).join('') || '<p class="meta">Навыки не выбраны.</p>'}</section>
       <section class="panel"><h2>Способности и мутации</h2>${ab.map((id, i) => abilityCombo(id, i, d, c.class, c)).join('')}</section>
+      ${isSolo ? `<section class="panel"><h2>Маневры</h2>
+        ${mvs.length ? `<div class="part-list">${mvs.map((m) => `<div class="line"><b>${num(m.cost)} ОС · ${esc(m.name)}</b><p class="desc">${esc(m.description)}</p></div>`).join('')}</div>`
+    : '<p class="meta">Выберите специализацию. Общие маневры появятся, если взята способность «Расширение мастерства».</p>'}
+      </section>` : ''}
       ${roPanel(c)}
       <section class="panel char-data"><h2>Данные персонажа</h2>
         <div class="btns"><button class="danger" data-a="reset-char">Сбросить персонажа</button>
@@ -1157,6 +1185,7 @@ export function bind(root, ctx) {
         if (!allowed.some((x) => x.name === c.class)) c.class = allowed[0]?.name || '';
         if (ctx.data.raceMap.get(c.race)?.name !== 'Новуссит') c.essence = null;
       }
+      if ((path === 'race' || path === 'class') && c.class !== 'Соло') c.specialization = null;
       if ((path === 'race' || path === 'class') && !isKochevnik(c)) c.transport = null;
       done(); return;
     }

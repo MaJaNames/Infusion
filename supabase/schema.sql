@@ -7,6 +7,7 @@ $$ select '0x' || lpad(to_hex(nextval(seq)), 4, '0') $$;
 
 create sequence items_seq; create sequence cards_seq; create sequence skills_seq; create sequence abilities_seq;
 create sequence beasts_seq; create sequence traits_seq; create sequence essences_seq; create sequence races_seq;
+create sequence subclasses_seq; create sequence maneuvers_seq;
 
 -- ===== Каталоги =====
 -- Детали техники (Автомастерская) — это предметы с тегом 'Tr Mod'; тип детали и числа читает парсер на странице.
@@ -44,6 +45,15 @@ create table classes (name text primary key);
 create table stats (key text primary key, name text not null, max integer not null default 10);
 create table skills (id text primary key default hex_id('skills_seq'), name text not null, stat text not null references stats(key), tier integer not null, rarity text, description text not null default '');
 create table abilities (id text primary key default hex_id('abilities_seq'), name text not null, kind text not null check (kind in ('ability','mutation')), class_requirement text, description text not null default '');
+-- Подклассы Соло: специализация и правила начисления очков стиля.
+create table subclasses (id text primary key default hex_id('subclasses_seq'), name text not null, specialization text not null default '', style_rules text not null default '');
+-- Маневры: подклассовые (subclass_id), общие правила (kind='rule') и общие маневры (kind='common', ability_id — открывающая способность).
+create table maneuvers (
+  id text primary key default hex_id('maneuvers_seq'), name text not null, description text not null default '',
+  cost integer check (cost between 1 and 5),
+  subclass_id text references subclasses(id), ability_id text references abilities(id),
+  kind text not null default 'subclass' check (kind in ('subclass','common','rule'))
+);
 create table beasts (id text primary key default hex_id('beasts_seq'), group_name text, name text not null, description text not null default '');
 create table traits (id text primary key default hex_id('traits_seq'), name text not null, description text not null default '');
 create table essences (id text primary key default hex_id('essences_seq'), name text not null, full_name text, description text not null default '');
@@ -65,7 +75,7 @@ create trigger cards_touch before update on cards for each row execute function 
 do $$
 declare t text;
 begin
-  foreach t in array array['items','cards','ranks','races','classes','stats','skills','abilities','beasts','traits','essences','slots','implant_combos','meta'] loop
+  foreach t in array array['items','cards','ranks','races','classes','stats','skills','abilities','subclasses','maneuvers','beasts','traits','essences','slots','implant_combos','meta'] loop
     execute format('alter table %I enable row level security', t);
     execute format('create policy "read %1$s" on %1$I for select to anon, authenticated using (true)', t);
     if t <> 'meta' then

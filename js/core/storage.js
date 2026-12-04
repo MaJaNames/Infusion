@@ -7,7 +7,7 @@ export const CHAR_VERSION = 2;
 const versionOk = (v) => v === 1 || v === CHAR_VERSION;
 
 export const blankChar = () => ({
-  v: CHAR_VERSION, name: '', player: '', race: '0x0002', rank: 1, class: 'Соло', trait: null, essence: null,
+  v: CHAR_VERSION, name: '', player: '', race: '0x0002', rank: 1, class: 'Соло', trait: null, essence: null, specialization: null,
   stats: { strength: 5, dexterity: 5, intelligence: 5, will: 5, charisma: 5, perception: 5, technique: 5, luck: 5, constitution: 5 },
   skills: [], abilities: [], pockets: [], equipment: [], implants: [], repository: [], beasts: [], beastPath: null, storage: null, notes: '', clinicImplants: [],
   transport: null, ro: blankRO(), roStatus: blankROStatus(), robots: [],

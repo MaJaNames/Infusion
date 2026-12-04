@@ -19,6 +19,7 @@ const RETRY_BASE_MS = 700;
 const ORDER = {
   items: 'id', cards: 'id', ranks: 'level', races: 'id', classes: 'name', stats: 'key',
   skills: 'id', abilities: 'id', beasts: 'id', traits: 'id', essences: 'id',
+  subclasses: 'id', maneuvers: 'id',
   slots: 'tag', implant_combos: 'name',
 };
 

@@ -1315,5 +1315,41 @@ try {
   else globalThis.localStorage = realLocalStorage;
 }
 
+// Подклассы и маневры Соло: снимок пока без новых таблиц, поэтому берём синтетические строки.
+const soloRaw = JSON.parse(readFileSync(new URL('../data/data.json', import.meta.url), 'utf8'));
+const soloD = indexData({
+  ...soloRaw,
+  subclasses: [{ id: '0x0001', name: 'Меткий стрелок', specialization: 'Снайперские винтовки', style_rules: '• +1 за попадание в голову.' }],
+  maneuvers: [
+    { id: '0x0007', name: 'Рикошет', description: 'Гарантированный рикошет.', cost: 1, subclass_id: '0x0001', ability_id: null, kind: 'subclass' },
+    { id: '0x002b', name: 'Концентрация', description: '+15 АТК.', cost: 1, subclass_id: null, ability_id: '0x0064', kind: 'common' },
+    { id: '0x0025', name: 'Максимум ОС', description: 'До 5 ОС.', cost: null, subclass_id: null, ability_id: null, kind: 'rule' },
+  ],
+});
+const soloRows = rulesRows(soloD).filter((x) => x.group === 'Маневры');
+check('маневры: строки справочника по подклассу, маневру и правилу', soloRows.length === 4
+  && soloRows.some((x) => x.type === 'Подкласс' && x.description.includes('Снайперские винтовки') && x.description.includes('+1 за попадание в голову'))
+  && soloRows.some((x) => x.type === 'Маневр' && x.sub === 'Меткий стрелок' && x.detail === '1 ОС')
+  && soloRows.some((x) => x.type === 'Правило' && x.sub === 'Общие правила'), soloRows.map((x) => x.type).join(','));
+const soloChar = { ...blankChar(), class: 'Соло', specialization: '0x0001', abilities: ['0x0064'] };
+const soloHtml = character.render({ ...ctx, data: soloD, char: soloChar });
+check('маневры: в карточке есть специализация и маневры', soloHtml.includes('data-p="specialization"')
+  && soloHtml.includes('Рикошет') && soloHtml.includes('Концентрация')
+  && soloHtml.includes('Снайперские винтовки') === false
+  && soloHtml.includes('Максимум ОС') === false);
+const noAbilityHtml = character.render({ ...ctx, data: soloD, char: { ...soloChar, abilities: [] } });
+check('маневры: без способности общий маневр не показан', noAbilityHtml.includes('Рикошет') && !noAbilityHtml.includes('Концентрация'));
+const notSoloHtml = character.render({ ...ctx, data: soloD, char: { ...soloChar, class: 'Кочевник' } });
+check('маневры: specialist select только у Соло', !notSoloHtml.includes('data-p="specialization"') && !notSoloHtml.includes('Рикошет'));
+const soloPrint = character.render({ ...ctx, data: soloD, char: soloChar }).match(/<section class="print-sheet"[\s\S]*?<\/section>/)?.[0] || '';
+check('маневры: печать включает специализацию и маневры', soloPrint.includes('Специализация: Меткий стрелок')
+  && soloPrint.includes('Рикошет') && soloPrint.includes('Концентрация') && !soloPrint.includes('Максимум ОС'));
+const staleSpec = { ...blankChar(), specialization: '0x0999' };
+pruneMissing({ data: soloD, char: staleSpec });
+check('маневры: несуществующая специализация чистится', staleSpec.specialization === null);
+const keptSpec = { ...blankChar(), specialization: '0x0999' };
+pruneMissing({ data: { ...d, subclasses: undefined }, char: keptSpec });
+check('маневры: без таблицы подклассов специализация не трогается', keptSpec.specialization === '0x0999');
+
 console.log(fail ? `Ошибок: ${fail}` : 'Всё в порядке');
 process.exit(fail ? 1 : 0);
