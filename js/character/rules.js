@@ -112,8 +112,22 @@ export const ITEM_ORGANIZATION_KIND = Object.freeze({
 });
 const LEGEND_PLUS_RE = /качеств\S*\s*л\s*\+/i;
 export const isLegendPlus = (it) => LEGEND_PLUS_RE.test(String(it?.description || ''));
+// Исключения из общих таблиц: наборы плазмы продаёт Чёрный Рынок, но их пороги
+// свои — Обычный и Редкий без репутации, Легендарный требует 35 РО (не 60).
+export const isPlasmaItem = (it) => /^комплект\s+.*плазм/i.test(String(it?.name || ''));
+const ITEM_RO_EXCEPTIONS = Object.freeze([
+  Object.freeze({
+    match: isPlasmaItem,
+    table: Object.freeze({ 'Обычный': 0, 'Редкий': 0, 'Легендарный': 35 }),
+  }),
+]);
 // Возвращает порог РО или null, если покупка предмета не ограничена репутацией.
 export function itemRoRequirement(it) {
+  for (const ex of ITEM_RO_EXCEPTIONS) {
+    if (!ex.match(it)) continue;
+    const special = ex.table[it?.rarity];
+    return Number.isFinite(special) ? special : null;
+  }
   const kind = ITEM_ORGANIZATION_KIND[it?.organization];
   if (!kind) return null;
   const rarity = kind === 'corp' && it?.rarity === 'Легендарный' && isLegendPlus(it) ? 'Л+' : it?.rarity;

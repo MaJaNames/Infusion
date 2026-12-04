@@ -9,7 +9,7 @@ import { favoriteKey, isFavorite, toggleFavorite, favoriteCount } from '../js/co
 import { loadData, getSourcePreference, setSourcePreference, SOURCE_LIVE, SOURCE_SNAPSHOT } from '../js/core/data-source.js';
 import { derive } from '../js/character/derive.js';
 import { evalStatFormula, parseStatEffects, isWeaponItem, collectCharacterStats, CHAR_STAT_ORDER } from '../js/character/stats.js';
-import { classAllowed, RULES, RO_FACTIONS, RO_VALUES, RO_MIN, RO_MAX, RO_STATUS, blankRO, blankROStatus, roRank, normalizeROStatus, bmetLimit, BEAST_SLOTS, ROBOT_IMPLANTS, ITEM_RO_TABLES, itemRoRequirement, isLegendPlus } from '../js/character/rules.js';
+import { classAllowed, RULES, RO_FACTIONS, RO_VALUES, RO_MIN, RO_MAX, RO_STATUS, blankRO, blankROStatus, roRank, normalizeROStatus, bmetLimit, BEAST_SLOTS, ROBOT_IMPLANTS, ITEM_RO_TABLES, itemRoRequirement, isLegendPlus, isPlasmaItem } from '../js/character/rules.js';
 import { helpBlock } from '../js/core/help.js';
 import { permalinkPath, hashRoute, permalinkUrl } from '../js/core/links.js';
 import { canonId, legacyId, canonKey, legacyKey, padIds } from '../js/core/ids.js';
@@ -184,7 +184,10 @@ const corpPlus = d.items.find((i) => i.organization === 'Ацуши' && i.rarity
 const corpL = d.items.find((i) => i.organization === 'Ацуши' && i.rarity === 'Легендарный' && !isLegendPlus(i));
 const corpE = d.items.find((i) => i.organization === 'Ацуши' && i.rarity === 'Эпический');
 const corpFree = d.items.find((i) => i.organization === 'Ацуши' && i.rarity === 'Редкий');
-const marketL = d.items.find((i) => i.organization === 'Чёрный Рынок' && i.rarity === 'Легендарный');
+const marketL = d.items.find((i) => i.organization === 'Чёрный Рынок' && i.rarity === 'Легендарный' && !isPlasmaItem(i));
+const plasmaO = d.items.find((i) => isPlasmaItem(i) && i.rarity === 'Обычный');
+const plasmaR = d.items.find((i) => isPlasmaItem(i) && i.rarity === 'Редкий');
+const plasmaL = d.items.find((i) => isPlasmaItem(i) && i.rarity === 'Легендарный');
 const graItem = d.items.find((i) => i.organization === 'ГРА');
 check('РО покупки: таблицы банд, корпораций и Чёрного Рынка', ITEM_RO_TABLES.gang['Легендарный'] === 60
   && ITEM_RO_TABLES.corp['Редкий'] === 0 && ITEM_RO_TABLES.corp['Эпический'] === 15
@@ -194,11 +197,18 @@ check('РО покупки: банды и рынок — 15/35/60, корпор�
   && itemRoRequirement(corpL) === 35 && itemRoRequirement(corpPlus) === 60);
 check('РО покупки: нулевой порог, ГРА и обычные предметы без требования', itemRoRequirement(corpFree) === 0
   && itemRoRequirement(graItem) === null && itemRoRequirement(d.items[0]) === null);
+check('РО покупки: наборы плазмы — О 0, Р 0, Л 35', !!plasmaO && !!plasmaR && !!plasmaL
+  && itemRoRequirement(plasmaO) === 0 && itemRoRequirement(plasmaR) === 0 && itemRoRequirement(plasmaL) === 35);
 check('РО покупки: Л+ определяется по «Качество Л+» только у корпораций', isLegendPlus(corpPlus)
   && !isLegendPlus(corpL) && !isLegendPlus(gangL));
 check('база: порог РО выводится у цены, нулевой — нет', (() => {
   const html = databases.itemRow(gangL), free = databases.itemRow(corpFree);
   return html.includes('class="ro-req"') && html.includes('>60 РО</small>') && !free.includes('class="ro-req"');
+})());
+check('база: у наборов плазмы не выводятся 15/60 РО, выводится 35 РО', (() => {
+  const o = databases.itemRow(plasmaO), r = databases.itemRow(plasmaR), l = databases.itemRow(plasmaL);
+  return !o.includes('class="ro-req"') && !r.includes('class="ro-req"')
+    && l.includes('class="ro-req"') && l.includes('>35 РО</small>') && !l.includes('>60 РО</small>');
 })());
 const dbList = { html: '', insertAdjacentHTML(_pos, html) { this.html += html; } };
 const dbSentinel = { innerHTML: '' };
