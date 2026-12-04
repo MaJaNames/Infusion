@@ -666,6 +666,8 @@ pre {
 .stat-tile.ukl { border-left: 3px solid var(--p5-color); }
 .stat-tile.action { border-left: 3px solid var(--p3-color); }
 .stat-tile.move { border-left: 3px solid var(--p2-color); }
+.stat-tile.rank { border-left: 3px solid var(--accent); }
+.stat-tile.kronos { border-left: 3px solid var(--p5-color); }
 .stat-tile.res { border-left: 3px solid var(--p1-color); }
 .stat-tile.ignore { border-left: 3px solid var(--accent); }
 

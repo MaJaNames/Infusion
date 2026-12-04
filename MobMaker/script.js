@@ -26,6 +26,9 @@ const BUDGETS = BAL.budgets;
 // Цена базовых характеристик и защит.
 const STAT_COSTS = BAL.stats;
 
+// Стандарт: макс. ОЗ персонажа = hp_base ранга + 25 × Телосложение.
+const HP_PER_CONSTITUTION = 25;
+
 // Цена атак и эффектов.
 const ATTACK_COSTS = BAL.attacks;
 const ATTACK_ATK_COST = ATTACK_COSTS.localAtkCost;
@@ -314,7 +317,15 @@ function applyUnitModeUI() {
     const gearSummary = document.getElementById("gearSummaryBox");
     if (gearSummary) gearSummary.hidden = !character;
     document.querySelectorAll(".mob-only").forEach(el => { el.hidden = character; });
+    document.querySelectorAll(".character-only").forEach(el => { el.hidden = !character; });
     document.body.classList.toggle("character-mode", character);
+
+    const hpInput = document.getElementById("statHp");
+    if (hpInput) {
+        hpInput.readOnly = character;
+        hpInput.title = character ? "Рассчитывается по рангу и Телосложению" : "";
+    }
+    if (character) updateAutoMaxHp();
 
     const modeSelect = document.getElementById("unitMode");
     if (modeSelect && modeSelect.value !== unitMode) modeSelect.value = unitMode;
@@ -328,6 +339,37 @@ function applyUnitModeUI() {
     if (externalLabel) externalLabel.textContent = character ? "Цена снаряжения" : "Бюджет моба";
     const barWrap = document.getElementById("externalBudgetBarWrap");
     if (barWrap) barWrap.hidden = character;
+}
+
+function rankInfo(level) {
+    const wanted = Math.min(10, Math.max(1, Number(level) || 1));
+    return (gameData?.ranks || []).find(row => Number(row.level) === wanted) || null;
+}
+
+function updateAutoMaxHp() {
+    if (unitMode !== "character") return;
+    const hpInput = document.getElementById("statHp");
+    if (!hpInput) return;
+
+    const rankLevel = Math.min(10, Math.max(1, readNum("charRank", 1)));
+    const rank = rankInfo(rankLevel);
+    const hpBase = Number(rank?.hp_base) || 0;
+    const constitutionInput = [...document.querySelectorAll(".attr-input")].find(inp => inp.dataset.name === "Телосложение");
+    const constitution = Number(constitutionInput?.value) || 0;
+    const maxHp = hpBase + constitution * HP_PER_CONSTITUTION;
+
+    hpInput.value = maxHp;
+    const hint = document.getElementById("autoHpHint");
+    if (hint) hint.textContent = ` ранг ${rankLevel}${rank ? ` · ${esc(rank.name)}` : ""}: ${hpBase} + ${constitution} × ${HP_PER_CONSTITUTION} = ${maxHp}`;
+
+    const kronosInput = document.getElementById("charKronos");
+    const kronosMaxHint = document.getElementById("kronosMaxHint");
+    if (kronosInput && rank) {
+        kronosInput.max = Number(rank.kronos_max) || 0;
+        const value = Number(kronosInput.value) || 0;
+        if (value > Number(kronosInput.max)) kronosInput.value = kronosInput.max;
+    }
+    if (kronosMaxHint) kronosMaxHint.textContent = rank ? `макс. ${rank.kronos_max}` : "";
 }
 
 function readCachedGameData() {
@@ -2201,6 +2243,8 @@ function applyTierPreset() {
 }
 
 function recalcStats() {
+    if (unitMode === "character") updateAutoMaxHp();
+
     const tierSelect = document.getElementById("mobTier");
     const tier = tierSelect.value;
     const tierInfo = BUDGETS.tiers[tier];
@@ -2329,6 +2373,9 @@ function renderOutput() {
     const tier = document.getElementById("mobTier").value;
     const type = document.getElementById("mobType").value;
     const role = document.getElementById("mobRole").value;
+    const rank = Math.min(10, Math.max(1, readNum("charRank", 1)));
+    const rankRow = rankInfo(rank);
+    const kronos = readNum("charKronos", 0);
 
     const hp = readNum("statHp", 0);
     const extraHp = readNum("statExtraHp", 0);
@@ -2360,7 +2407,8 @@ function renderOutput() {
     updateOutputBudgetHint();
 
     const outData = {
-        name, tier, type, role, hp, extraHp, defP, defA, ukl, od, op, resType, resActive, notes,
+        name, tier, type, role, rank, rankName: rankRow ? rankRow.name : "", kronos,
+        hp, extraHp, defP, defA, ukl, od, op, resType, resActive, notes,
         attrs, immunityNames, passiveNames, weaknessNames,
         unitMode, gear: gearSnapshot
     };
@@ -2388,6 +2436,10 @@ function buildPlainText(data) {
     const displayType = isCharacter ? "Персонаж" : (TYPE_RENAME[data.type] || data.type);
     lines.push(`=== ${data.name} (${displayType}) ===`);
     if (data.role) lines.push(`Роль: ${data.role}`);
+    if (isCharacter) {
+        lines.push(`- Ранг: ${data.rank}${data.rankName ? ` (${data.rankName})` : ""}`);
+        lines.push(`- Кронос: ${data.kronos}`);
+    }
 
     if (data.attrs.length) lines.push(`- Характеристики: ${data.attrs.map(attr => `${attr.name}: ${attr.value}`).join(", ")}`);
     
@@ -2481,7 +2533,10 @@ function formatMarkdown(text) {
 }
 
 function buildOutputHtml(data) {
+    const isCharacter = data.unitMode === "character";
     const statTiles = [
+        isCharacter ? statTile("Ранг", data.rankName ? `${data.rank} · ${data.rankName}` : String(data.rank), "rank") : "",
+        isCharacter ? statTile("Кронос", data.kronos, "kronos") : "",
         statTile("ОЗ", `${data.hp}/${data.hp}`, "hp"),
         data.extraHp > 0 ? statTile("Доп.ОЗ", `${data.extraHp}/${data.extraHp}`, "hp") : "",
         statTile("Деф(П)", signed(data.defP), "def"),
@@ -2512,7 +2567,6 @@ function buildOutputHtml(data) {
     const passivesHtml = data.passiveNames.length ? `<div class="attr-chips">${data.passiveNames.map(name => `<span class="attr-chip passive-chip">${esc(name)}</span>`).join("")}</div>` : `<div class="empty-effects">Пассивные эффекты не выбраны.</div>`;
     const weaknessesHtml = data.weaknessNames.length ? `<div class="attr-chips">${data.weaknessNames.map(name => `<span class="attr-chip weakness-chip-out">${esc(name)}</span>`).join("")}</div>` : `<div class="empty-effects">Слабости не выбраны.</div>`;
 
-    const isCharacter = data.unitMode === "character";
     const displayType = isCharacter ? "Персонаж" : (TYPE_RENAME[data.type] || data.type);
     const gearHtml = isCharacter ? buildGearOutputHtml(data.gear) : "";
     const weaknessesSection = isCharacter ? "" : `<div class="sheet-section">
@@ -2716,9 +2770,11 @@ function getCurrentState() {
     });
 
     return {
-        v: 6,
+        v: 7,
         unitMode,
         name: document.getElementById("mobName").value,
+        rank: readNum("charRank", 1),
+        kronos: readNum("charKronos", 0),
         tier: document.getElementById("mobTier").value,
         type: document.getElementById("mobType").value,
         role: document.getElementById("mobRole").value,
@@ -2765,6 +2821,8 @@ function applyState(state) {
     setInputValue("mobTier", state.tier || "Новичок");
     setInputValue("mobType", state.type || "Моб");
     setInputValue("mobRole", state.role || "");
+    setInputValue("charRank", Math.min(10, Math.max(1, Number(state.rank) || 1)));
+    setInputValue("charKronos", Math.max(0, Number(state.kronos) || 0));
     setInputValue("statHp", state.hp || 1000);
     setInputValue("statExtraHp", state.extraHp ?? 0);
     setInputValue("statDefP", state.defP ?? 0);
@@ -2959,6 +3017,8 @@ function addNewTab() {
     setInputValue("mobType", "Моб");
     setInputValue("mobRole", "");
     setInputValue("mobNotes", "");
+    setInputValue("charRank", 1);
+    setInputValue("charKronos", 0);
 
     setInputValue("statHp", 0);
     setInputValue("statExtraHp", 0);
@@ -3017,6 +3077,8 @@ function clearCurrentMob() {
     setInputValue("mobType", "Моб");
     setInputValue("mobRole", "");
     setInputValue("mobNotes", "");
+    setInputValue("charRank", 1);
+    setInputValue("charKronos", 0);
 
     // Сбрасываем боевые параметры в ноль
     setInputValue("statHp", 0);

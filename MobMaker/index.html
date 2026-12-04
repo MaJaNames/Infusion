@@ -78,6 +78,16 @@
                 <div class="gear-summary-value" id="gearSummaryValue">0</div>
             </div>
         </div>
+        <div class="grid-2 character-only" id="charMetaRow" style="margin-top: 10px;" hidden>
+            <div>
+                <label>Ранг персонажа</label>
+                <input type="number" id="charRank" value="1" min="1" max="10" oninput="handleInput('charRank', this.value)">
+            </div>
+            <div>
+                <label>Кронос <span class="hint" id="kronosMaxHint"></span></label>
+                <input type="number" id="charKronos" value="0" min="0" oninput="handleInput('charKronos', this.value)">
+            </div>
+        </div>
     </div>
 
     <!-- Блок 2: Боевые параметры -->
@@ -88,7 +98,7 @@
         </h2>
         <div class="grid-4" style="margin-bottom: 10px;">
             <div>
-                <label>Здоровье (ОЗ)</label>
+                <label>Здоровье (ОЗ)<span class="hint character-only" id="autoHpHint" hidden></span></label>
                 <input type="number" id="statHp" value="1200" min="1" oninput="handleInput('statHp', this.value)">
             </div>
             <div>
