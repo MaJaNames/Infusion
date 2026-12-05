@@ -13,6 +13,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: .2rem;
+  /* В шапке блок стоит последним и прижимается к правому краю,
+     не сдвигая вкладки основного сайта. */
+  margin-left: auto;
   padding: .15rem;
   border: 1px solid var(--snav-line);
   border-radius: 8px;
@@ -31,3 +34,6 @@
 }
 .site-nav a:hover { color: var(--snav-ink); background: rgba(127, 127, 127, .14); }
 .site-nav a[aria-current="page"] { background: var(--snav-acc); color: var(--snav-accfg); font-weight: 600; }
+@media (max-width: 700px) {
+  .site-nav { margin-left: 0; }
+}

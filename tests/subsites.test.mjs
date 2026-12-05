@@ -210,6 +210,9 @@ globalThis.location = { pathname: '/Infusion/' };
 siteNav.renderSiteNav(navRoot);
 check('навигация: главная ссылается через ./',
   navRoot.innerHTML.includes('href="./MobMaker/"') && !navRoot.innerHTML.includes('href="../"'));
+check('навигация: блок стоит в конце шапки и прижат вправо',
+  read('../css/site-nav.css').includes('margin-left: auto')
+  && read('../index.html').indexOf('id="site-nav"') > read('../index.html').indexOf('id="save-state"'));
 
 // Таймаут кэша проверяем на самом sw.js, а не на его описании.
 const swEntries = new Map();
