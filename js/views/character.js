@@ -626,6 +626,33 @@ export function inventoryText(c, d) {
   return lines.length > 1 ? lines.join('\n') : `${lines[0]}\n\nПусто.`;
 }
 
+// Текстовые копии характеристик для Discord. Обычный вариант — список с
+// жирными названиями; второй — код-блок с полосками, где пробелы сохраняются.
+const statMax = (d, key) => Number(d.statMap.get(key)?.max) || 10;
+const statPairs = (c, d) => STAT_ORDER.map((key) => ({
+  name: d.statMap.get(key)?.name || key,
+  value: Number(c.stats?.[key]) || 0,
+  max: statMax(d, key),
+}));
+
+export function statsText(c, d) {
+  return statPairs(c, d)
+    .map(({ name, value, max }) => `**${name}:** ${num(value)}/${num(max)}`)
+    .join('\n');
+}
+
+export function statsBarsText(c, d) {
+  const rows = statPairs(c, d);
+  const labelWidth = Math.max(...rows.map((r) => r.name.length));
+  const valueWidth = Math.max(...rows.map((r) => `${num(r.value)}/${num(r.max)}`.length));
+  const lines = rows.map(({ name, value, max }) => {
+    const filled = max > 0 ? Math.max(0, Math.min(10, Math.round((value / max) * 10))) : 0;
+    const bar = '▰'.repeat(filled) + '▱'.repeat(10 - filled);
+    return `${name.padEnd(labelWidth)} ${bar}  ${`${num(value)}/${num(max)}`.padStart(valueWidth)}`;
+  });
+  return ['```', ...lines, '```'].join('\n');
+}
+
 const statSigned = (v) => `${v > 0 ? '+' : ''}${num(v)}`;
 
 // Переключатель «Карточка / Статы» живёт на уровне всей вкладки «Персонаж».
@@ -951,7 +978,10 @@ export function render(ctx) {
         ${race && !race.has_kronos ? `<p class="meta">${esc(race.name)}: Кроноса нет (справочно, расчёт не блокируется).</p>` : ''}
         ${trait ? `<p class="desc meta">${esc(trait.description)}</p>` : ''}</section>
       <section class="panel"><div class="grid">${ovFreePointsBonus('Свободные очки', 'overrides.freePointsBonus', r.freePoints, bonus)}${ov('Макс. ОЗ', 'overrides.hpMax', r.hpMax)}${ov('Макс. Кронос', 'overrides.kronosMax', r.kronosMax)}</div></section>
-      <section class="panel"><h2>Характеристики</h2><div class="grid">${stats.map((s, index) => stat(s, index)).join('')}</div></section>
+      <section class="panel"><div class="inv-head"><h2>Характеристики</h2><div class="btns">
+        <button type="button" data-a="copy-stats" title="Скопировать характеристики списком для Discord">Скопировать статы</button>
+        <button type="button" data-a="copy-stats-bars" title="Скопировать характеристики с полосками в код-блоке для Discord">Скопировать с полосками</button>
+      </div></div><div class="grid">${stats.map((s, index) => stat(s, index)).join('')}</div></section>
       <section class="panel"><h2>Навыки</h2>
         <div class="chips"><span class="chip ${r.skillsOverLimit ? 'bad' : ''}">Навыки: ${r.skillCount} / ${r.skillLimit}</span><span class="chip">Щепки: ${num(r.shardsTotal)}</span><span class="chip">Лимит: 4 × ранг ${r.rankLevel}</span></div>
         ${issues.length ? `<p class="bad">Не хватает характеристик: ${issues.map(([k, v]) => `${esc(d.statMap.get(k)?.name || k)} (нужно ${v.need}, есть ${v.have})`).join('; ')}</p>` : ''}
@@ -1249,6 +1279,18 @@ export function bind(root, ctx) {
       return;
     }
     const action = e.target.closest('[data-a]')?.dataset.a;
+    if (action === 'copy-stats') {
+      copyText(statsText(ctx.char, ctx.data)).then((ok) => {
+        showToast(ok ? 'Статы скопированы' : 'Не удалось скопировать статы');
+      });
+      return;
+    }
+    if (action === 'copy-stats-bars') {
+      copyText(statsBarsText(ctx.char, ctx.data)).then((ok) => {
+        showToast(ok ? 'Статы с полосками скопированы' : 'Не удалось скопировать статы');
+      });
+      return;
+    }
     if (action === 'copy-inventory') {
       copyText(inventoryText(ctx.char, ctx.data)).then((ok) => {
         showToast(ok ? 'Список инвентаря скопирован' : 'Не удалось скопировать список');

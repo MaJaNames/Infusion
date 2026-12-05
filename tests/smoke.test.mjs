@@ -73,6 +73,17 @@ check('деталей техники', partsOf(d).length === 164, partsOf(d).len
 const invHtml = character.render(ctx);
 check('инвентарь: подвкладки и сводка', ['Хранилище', 'Экипировка', 'Импланты', 'Репозиторий', 'Сумма:', 'Продажа:'].every((x) => invHtml.includes(x)));
 check('инвентарь: кнопка копирования списка', invHtml.includes('data-a="copy-inventory"'));
+check('характеристики: кнопки копирования статов', invHtml.includes('data-a="copy-stats"') && invHtml.includes('data-a="copy-stats-bars"'));
+const statsPlain = character.statsText(c, d);
+check('статы: список с жирными названиями', statsPlain.split('\n').length === 9
+  && statsPlain.startsWith('**Сила:** 5/10') && statsPlain.includes('**Телосложение:** 5/10'));
+const c10 = { ...c, stats: { ...c.stats, constitution: 10 } };
+const statsBars = character.statsBarsText(c10, d);
+const barLines = statsBars.split('\n');
+check('статы: код-блок с полосками', barLines[0] === '```' && barLines.at(-1) === '```'
+  && barLines.some((x) => x.includes('▰')) && barLines.some((x) => x.includes('10/10')));
+const barRows = barLines.slice(1, -1);
+check('статы: полоски не съезжают при 10/10', new Set(barRows.map((x) => x.length)).size === 1);
 const copyItem = d.items[0];
 const copyTextResult = character.inventoryText({
   name: 'Тест', pockets: [{ id: copyItem.id, qty: 5 }, { id: copyItem.id, qty: 2 }],
