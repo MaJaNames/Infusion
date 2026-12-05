@@ -171,6 +171,22 @@ check('структура: CSS и JS вынесены из HTML',
   ['../index.html', '../MobMaker/index.html', '../SQLGenerator/index.html', '../RelationshipView/index.html']
     .every(noInlineCode));
 
+// Офлайн: SW должен заранее положить в кэш все четыре страницы, базу и ассеты.
+const swSource = read('../sw.js');
+const pagesSource = read('../index.html');
+check('офлайн: service worker кэширует весь шелл',
+  swSource.includes("CACHE = 'infusion-shell-v2'") && swSource.includes('precacheShell()')
+  && swSource.includes('offline-manifest.json') && swSource.includes("request.mode === 'navigate'"));
+check('офлайн: сборка пишет манифест',
+  read('../tools/build-pages.mjs').includes("writeFile(join(OUT, 'offline-manifest.json')"));
+check('офлайн: все страницы регистрируют SW',
+  ['../MobMaker/index.html', '../SQLGenerator/index.html', '../RelationshipView/index.html']
+    .every((path) => read(path).includes('sw-register.js') && read(path).includes('data-sw="../sw.js"'))
+  && pagesSource.includes('js/core/sw-register.js'));
+check('офлайн: html2canvas лежит локально',
+  read('../MobMaker/index.html').includes('vendor/html2canvas.min.js')
+  && !read('../MobMaker/index.html').includes('cdnjs.cloudflare.com'));
+
 if (fail) {
   console.error(`\nПровалено проверок: ${fail}`);
   process.exitCode = 1;

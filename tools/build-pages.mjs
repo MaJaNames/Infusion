@@ -264,7 +264,7 @@ async function copySite() {
     await mkdir(dirname(dest), { recursive: true });
     await copyFile(join(ROOT, file), dest);
   }
-  return files.length;
+  return files;
 }
 
 async function main() {
@@ -282,6 +282,11 @@ async function main() {
   const copied = await copySite();
   await writeFile(join(OUT, '.nojekyll'), '');
   await writeFile(join(OUT, '404.html'), render404(site), 'utf8');
+
+  // Service worker скачивает этот список при установке: один раз онлайн — дальше офлайн.
+  const shellUrls = ['./', './MobMaker/', './SQLGenerator/', './RelationshipView/', './404.html',
+    ...copied.map((file) => `./${file.replace(/\\/g, '/')}`)];
+  await writeFile(join(OUT, 'offline-manifest.json'), `${JSON.stringify(shellUrls, null, 2)}\n`, 'utf8');
 
   for (const entry of entries) {
     const file = join(OUT, entry.path, 'index.html');
@@ -330,7 +335,7 @@ async function main() {
     return acc;
   }, {});
   console.log(`Сайт: ${site.url}/`);
-  console.log(`Скопировано файлов: ${copied}`);
+  console.log(`Скопировано файлов: ${copied.length}`);
   console.log(`OG-страниц: ${entries.length} (предметы ${counts.items}, карты ${counts.cards}, справочник ${counts.rules})`);
   console.log(`Редиректов со старых ID: ${legacy}`);
   console.log(`Страниц удалённых записей: ${archivedPages}`);

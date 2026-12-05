@@ -769,7 +769,7 @@ const indexSource = readFileSync(new URL('../index.html', import.meta.url), 'utf
 const cssSource = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 check('комбобокс: строки не сжимаются в плоском списке', /\.combo-opt\{[^}]*flex:0 0 auto/.test(cssSource));
 check('обновление интерфейса: service worker и свежие файлы', swSource.includes("cache: 'no-store'")
-  && swRegisterSource.includes("register('sw.js'") && indexSource.includes('js/core/sw-register.js'));
+  && swRegisterSource.includes('register(scriptUrl,') && indexSource.includes('js/core/sw-register.js'));
 check('иконка сайта: paw.webp', indexSource.includes('rel="icon"') && indexSource.includes('assets/icons/paw.webp'));
 check('обновление интерфейса: данные персонажа не затрагиваются', !swSource.includes('localStorage') && !swSource.includes('indexedDB'));
 const mainSource = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
