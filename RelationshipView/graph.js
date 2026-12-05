@@ -963,6 +963,7 @@ export class GraphView {
     this.onPointerDown = (event) => this.handlePointerDown(event);
     this.onPointerMove = (event) => this.handlePointerMove(event);
     this.onPointerUp = (event) => this.handlePointerUp(event);
+    this.onContextMenu = (event) => this.handleContextMenu(event);
     this.onWheel = (event) => {
       event.preventDefault();
       const rect = this.svg.getBoundingClientRect();
@@ -971,10 +972,26 @@ export class GraphView {
     };
 
     this.svg.addEventListener('pointerdown', this.onPointerDown);
+    this.svg.addEventListener('contextmenu', this.onContextMenu);
     this.svg.addEventListener('wheel', this.onWheel, { passive: false });
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
+  }
+
+  // Правая кнопка не тащит ноду и не двигает фон: она только открывает
+  // меню действий над тем, под курсором оказалась нода, связь или пустое место.
+  handleContextMenu(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const nodeEl = event.target?.closest?.('.node');
+    const linkEl = event.target?.closest?.('.link');
+    const target = nodeEl?.dataset.id
+      ? { kind: 'node', id: nodeEl.dataset.id }
+      : linkEl?.dataset.id
+        ? { kind: 'link', id: linkEl.dataset.id }
+        : { kind: 'background', id: null };
+    this.cbs.onContextMenu?.(event, target);
   }
 
   handlePointerDown(event) {

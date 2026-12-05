@@ -313,6 +313,46 @@ code {
 .menu-note { padding: .35rem .6rem .3rem; font-size: .71rem; line-height: 1.35; color: var(--mute); }
 .menu-note.warn { color: var(--l); }
 
+/* ---------- контекстное меню графа ---------- */
+
+.context-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 215px;
+  max-width: min(90vw, 320px);
+  padding: .35rem;
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.context-menu-head {
+  padding: .3rem .6rem .4rem;
+  color: var(--mute);
+  font-size: .73rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-menu button {
+  width: 100%;
+  padding: .45rem .6rem;
+  text-align: left;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: .85rem;
+}
+.context-menu button:hover,
+.context-menu button:focus-visible { background: var(--panel-soft); outline: none; }
+.context-menu button.danger { color: var(--bad); }
+.context-menu hr { width: 100%; margin: .3rem .1rem; border: 0; border-top: 1px solid var(--line); }
+
 /* ---------- граф ---------- */
 
 .graph {

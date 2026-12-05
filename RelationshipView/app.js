@@ -44,6 +44,7 @@ function saveUi() {
 let graphData = loadGraph();
 let ui = loadUi();
 let selected = { kind: null, id: null };
+let contextMenuTarget = null;
 let linkMode = null;
 let fileHandle = null;
 let fileDirty = false;
@@ -63,11 +64,13 @@ const searchInput = $('#search');
 const fileMenu = $('#file-menu');
 const importInput = $('#import-file');
 const dialog = $('#dialog');
+const contextMenu = $('#context-menu');
 
 const graph = new GraphView(graphHost, {
   onNodeClick: handleNodeClick,
   onLinkClick: (id) => { if (!linkMode) selectLink(id); },
   onBackgroundClick: () => { if (!linkMode) clearSelection(); },
+  onContextMenu: (event, target) => showContextMenu(event, target),
   onPinChange: handlePinChange,
   onLayout: scheduleLayoutSave,
   onSettled: () => {
@@ -347,6 +350,110 @@ function toast(message, type = '') {
   setTimeout(() => item.remove(), 2800);
 }
 
+/* ---------- контекстное меню ---------- */
+
+function contextMenuHead(target) {
+  if (target.kind === 'node') {
+    const node = byId(target.id);
+    return node ? node.label || 'Без имени' : '';
+  }
+  if (target.kind === 'link') {
+    const link = graphData.links.find((item) => item.id === target.id);
+    if (!link) return '';
+    const source = byId(link.source);
+    const other = byId(link.target);
+    return `${source?.label || '?'} ${link.directed ? '→' : '↔'} ${other?.label || '?'}${link.label ? ` · ${link.label}` : ''}`;
+  }
+  return 'Карта';
+}
+
+function contextMenuItems(target) {
+  if (target.kind === 'node') {
+    const node = byId(target.id);
+    if (!node) return [];
+    return [
+      { act: 'open', label: 'Открыть карточку' },
+      { act: 'link', label: 'Связать с…' },
+      { act: 'focus', label: 'Показать на карте' },
+      { act: 'pin', label: node.fixed ? 'Открепить' : 'Закрепить на карте' },
+      { sep: true },
+      { act: 'delete', label: 'Удалить с карты', danger: true },
+    ];
+  }
+  if (target.kind === 'link') {
+    if (!graphData.links.some((item) => item.id === target.id)) return [];
+    return [
+      { act: 'open', label: 'Открыть связь' },
+      { act: 'reverse', label: 'Поменять направление' },
+      { act: 'focus', label: 'Показать на карте' },
+      { sep: true },
+      { act: 'delete', label: 'Удалить связь', danger: true },
+    ];
+  }
+  return [
+    { act: 'add', label: '+ Добавить персонажа' },
+    { act: 'add-center', label: '+ Добавить организацию' },
+    { sep: true },
+    { act: 'fit', label: 'Вписать граф в экран' },
+  ];
+}
+
+function closeContextMenu() {
+  contextMenuTarget = null;
+  if (!contextMenu) return;
+  contextMenu.hidden = true;
+  contextMenu.replaceChildren();
+}
+
+function showContextMenu(event, target) {
+  if (!contextMenu) return;
+  const items = contextMenuItems(target);
+  if (!items.length) return;
+  contextMenuTarget = target;
+  contextMenu.innerHTML = `<div class="context-menu-head">${esc(contextMenuHead(target))}</div>${items.map((item) => (
+    item.sep
+      ? '<hr>'
+      : `<button type="button" role="menuitem" data-act="${item.act}"${item.danger ? ' class="danger"' : ''}>${esc(item.label)}</button>`
+  )).join('')}`;
+  contextMenu.hidden = false;
+  // У края окна меню сдвигается внутрь, чтобы пункты не обрезались.
+  const box = contextMenu.getBoundingClientRect();
+  const left = Math.min(Math.max(8, event.clientX), Math.max(8, window.innerWidth - box.width - 8));
+  const top = Math.min(Math.max(8, event.clientY), Math.max(8, window.innerHeight - box.height - 8));
+  contextMenu.style.left = `${left}px`;
+  contextMenu.style.top = `${top}px`;
+  contextMenu.querySelector('button')?.focus({ preventScroll: true });
+}
+
+function handleContextMenuAction(act, target) {
+  if (target.kind === 'node') {
+    const node = byId(target.id);
+    if (!node) return;
+    if (act === 'open') return selectNode(node.id);
+    if (act === 'link') return startLinkMode(node.id);
+    if (act === 'focus') return graph.focusNode(node.id);
+    if (act === 'pin') {
+      graph.setPinned(node.id, !node.fixed);
+      markDirty();
+      return;
+    }
+    if (act === 'delete') return deleteNode(node.id);
+    return;
+  }
+  if (target.kind === 'link') {
+    const link = graphData.links.find((item) => item.id === target.id);
+    if (!link) return;
+    if (act === 'open') return selectLink(link.id);
+    if (act === 'reverse') return reverseLink(link);
+    if (act === 'focus') return graph.focusNode(link.source);
+    if (act === 'delete') return deleteLink(link.id);
+    return;
+  }
+  if (act === 'add') addNode();
+  else if (act === 'add-center') addCenter();
+  else if (act === 'fit') graph.fit();
+}
+
 /* ---------- отрисовка ---------- */
 
 function byId(id) {
@@ -518,7 +625,7 @@ function renderOverview() {
       <ul>
         <li>Колесо — масштаб, перетаскивание фона — сдвиг. Двойной клик по ноде центрирует её.</li>
         <li>Перетаскивание ноды двигает только её и на время замораживает раскладку: остальные ноды не сдвигаются. Закрепить или открепить можно в карточке, «Раскладка» пересчитает только свободные ноды.</li>
-        <li>Клик по связи открывает её подпись, тип и заметку.</li>
+        <li>Клик по связи открывает её подпись, тип и заметку. Правая кнопка мыши по ноде, связи или фону открывает меню действий.</li>
         <li>Организация — нода категории «Организация» (первичный центр). Её фракция совпадает с названием; у остальных нод фракция выбирается в карточке. Блибы — только визуальная группировка, они не хранятся в данных и ни на что не влияют.</li>
         <li><code>[[Имя]]</code> в заметке рисует пунктирную связь с персонажем или организацией.</li>
         <li>Всё автоматически сохраняется в браузере. JSON-файл — резервная копия или общий файл для нескольких устройств.</li>
@@ -833,12 +940,7 @@ function renderLink(link) {
   });
 
   sidebarBody.querySelector('[data-act="close"]')?.addEventListener('click', () => clearSelection());
-  sidebarBody.querySelector('[data-act="reverse"]')?.addEventListener('click', () => {
-    [link.source, link.target] = [link.target, link.source];
-    markDirty();
-    graph.refresh();
-    renderSidebar();
-  });
+  sidebarBody.querySelector('[data-act="reverse"]')?.addEventListener('click', () => reverseLink(link));
   sidebarBody.querySelector('[data-act="focus"]')?.addEventListener('click', () => graph.focusNode(link.source));
   sidebarBody.querySelector('[data-act="delete"]')?.addEventListener('click', () => deleteLink(link.id));
   sidebarBody.querySelectorAll('[data-goto]').forEach((button) => {
@@ -977,6 +1079,14 @@ function addNode() {
   });
 }
 
+function reverseLink(link) {
+  [link.source, link.target] = [link.target, link.source];
+  markDirty();
+  graph.refresh();
+  // Карточка ноды тоже показывает направление стрелок — обновляем и её.
+  if (selected.kind) renderSidebar();
+}
+
 function createLink(sourceId, targetId) {
   // Одна пара может иметь несколько связей: например, «подчиняется» и
   // «покровительствует». Раньше вторая стрелка просто открывала первую.
@@ -1036,6 +1146,7 @@ async function deleteLink(id) {
 }
 
 function applyGraph(next, { fit = false } = {}) {
+  closeContextMenu();
   graphData = next;
   selected = { kind: null, id: null };
   cancelLinkMode();
@@ -1162,6 +1273,24 @@ function init() {
   });
   $('#panel-backdrop')?.addEventListener('click', closePanel);
 
+  // Контекстное меню графа
+  contextMenu?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const target = contextMenuTarget;
+    const act = button.dataset.act;
+    closeContextMenu();
+    if (target) handleContextMenuAction(act, target);
+  });
+  contextMenu?.addEventListener('contextmenu', (event) => event.preventDefault());
+  document.addEventListener('pointerdown', (event) => {
+    if (contextMenu && !contextMenu.hidden && !contextMenu.contains(event.target)) closeContextMenu();
+  }, true);
+  document.addEventListener('scroll', closeContextMenu, true);
+  window.addEventListener('wheel', closeContextMenu, { passive: true, capture: true });
+  window.addEventListener('resize', closeContextMenu);
+  window.addEventListener('blur', closeContextMenu);
+
   // Меню JSON
   fileMenu?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-file]');
@@ -1230,6 +1359,11 @@ function init() {
     }
     if (event.key === 'Escape') {
       if (dialog?.open) return;
+      if (contextMenu && !contextMenu.hidden) {
+        event.preventDefault();
+        closeContextMenu();
+        return;
+      }
       if (linkMode) cancelLinkMode();
       else if (selected.kind) clearSelection();
       else closePanel();
