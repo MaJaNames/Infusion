@@ -36,6 +36,8 @@ globalThis.matchMedia = () => ({
 });
 globalThis.document = {
   documentElement: { dataset: {}, style: {} },
+  readyState: 'complete',
+  getElementById() { return null; },
   addEventListener(type, fn) { (docListeners[type] ||= []).push(fn); },
   removeEventListener(type, fn) {
     if (docListeners[type]) docListeners[type] = docListeners[type].filter((item) => item !== fn);
@@ -177,6 +179,9 @@ const pagesSource = read('../index.html');
 check('офлайн: service worker кэширует весь шелл',
   swSource.includes("CACHE = 'infusion-shell-v2'") && swSource.includes('precacheShell()')
   && swSource.includes('offline-manifest.json') && swSource.includes("request.mode === 'navigate'"));
+check('офлайн: недельный таймаут и точный матчинг подсайтов',
+  swSource.includes('TTL_MS = 7 * 24 * 60 * 60 * 1000') && swSource.includes('invalidateIfExpired()')
+  && swSource.includes('async function matchShell') && swSource.includes('markOnline(cache)'));
 check('офлайн: сборка пишет манифест',
   read('../tools/build-pages.mjs').includes("writeFile(join(OUT, 'offline-manifest.json')"));
 check('офлайн: все страницы регистрируют SW',
@@ -186,6 +191,75 @@ check('офлайн: все страницы регистрируют SW',
 check('офлайн: html2canvas лежит локально',
   read('../MobMaker/index.html').includes('vendor/html2canvas.min.js')
   && !read('../MobMaker/index.html').includes('cdnjs.cloudflare.com'));
+
+// Навигация между страницами: один модуль и общий CSS на всех четырёх.
+const navPages = ['../index.html', '../MobMaker/index.html', '../SQLGenerator/index.html', '../RelationshipView/index.html'];
+check('навигация: подключена на всех страницах', navPages.every((path) => {
+  const html = read(path);
+  return html.includes('id="site-nav"') && html.includes('site-nav.css') && html.includes('site-nav.js');
+}));
+globalThis.location = { pathname: '/Infusion/MobMaker/' };
+const siteNav = await import('../js/core/site-nav.js');
+const navRoot = { className: '', innerHTML: '' };
+siteNav.renderSiteNav(navRoot);
+check('навигация: подсайт ссылается на соседние через ../',
+  navRoot.className === 'site-nav' && navRoot.innerHTML.includes('href="../"')
+  && navRoot.innerHTML.includes('href="../SQLGenerator/"') && navRoot.innerHTML.includes('href="../RelationshipView/"')
+  && navRoot.innerHTML.includes('aria-current="page"'));
+globalThis.location = { pathname: '/Infusion/' };
+siteNav.renderSiteNav(navRoot);
+check('навигация: главная ссылается через ./',
+  navRoot.innerHTML.includes('href="./MobMaker/"') && !navRoot.innerHTML.includes('href="../"'));
+
+// Таймаут кэша проверяем на самом sw.js, а не на его описании.
+const swEntries = new Map();
+const cacheKey = (request) => new URL(request && request.url ? request.url : String(request), 'https://example.test/Infusion/').href;
+const swCache = {
+  async match(request) { return swEntries.get(cacheKey(request)); },
+  async put(request, response) { swEntries.set(cacheKey(request), response); },
+  async keys() { return [...swEntries.keys()]; },
+};
+const swSandbox = {
+  console, URL, Date, Math, JSON, Promise, setTimeout,
+  fetch: async () => { throw new Error('offline'); },
+  Request: class { constructor(url) { this.url = String(url); } },
+  Response: class {
+    constructor(body) { this.body = String(body); }
+    text() { return Promise.resolve(this.body); }
+    clone() { return new this.constructor(this.body); }
+  },
+  caches: {
+    async open() { return swCache; },
+    async match(request) { return swCache.match(request); },
+    async delete() { swEntries.clear(); return true; },
+    async keys() { return ['infusion-shell-v2']; },
+  },
+  self: {
+    addEventListener() {},
+    registration: { scope: 'https://example.test/Infusion/' },
+    location: { origin: 'https://example.test' },
+    skipWaiting() {},
+    clients: { claim() {} },
+  },
+};
+const swCtx = vm.createContext(swSandbox);
+vm.runInContext(swSource, swCtx, { filename: 'sw.js' });
+const sw = (code) => vm.runInContext(code, swCtx);
+const swLast = await sw('(async () => lastOnline(await caches.open(CACHE)))()');
+check('офлайн: без отметки кэш не инвалидируется', swLast === 0 && await sw('(async () => invalidateIfExpired())()') === false);
+await sw('(async () => markOnline(await caches.open(CACHE)))()');
+const swNow = await sw('(async () => lastOnline(await caches.open(CACHE)))()');
+check('офлайн: каждый онлайн-заход обновляет отметку', swNow > 0 && Date.now() - swNow < 2000);
+await sw('(async () => { const c = await caches.open(CACHE); await c.put(STAMP, new Response(String(Date.now() - 8 * 24 * 60 * 60 * 1000))); })()');
+check('офлайн: после недели простоя кэш инвалидируется', await sw('(async () => invalidateIfExpired())()') === true);
+check('офлайн: просроченный кэш очищен', (await sw('(async () => (await caches.open(CACHE)).keys())()')).length === 0);
+await sw(`(async () => {
+  const c = await caches.open(CACHE);
+  await c.put(new URL('./MobMaker/', self.registration.scope), new Response('mob'));
+  await c.put(new URL('./index.html', self.registration.scope), new Response('root'));
+})()`);
+check('офлайн: подсайт отдаётся сам, а не главной страницей',
+  await sw("(async () => { const r = await matchShell(new URL('./MobMaker/', self.registration.scope)); return r && r.text(); })()") === 'mob');
 
 if (fail) {
   console.error(`\nПровалено проверок: ${fail}`);

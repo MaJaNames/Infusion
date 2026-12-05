@@ -1,0 +1,33 @@
+/* Общая навигация между страницами. Цвета берутся из палитры текущего сайта:
+   --panel/--ink/--mute/--line/--acc/--accfg (основной и Карта связей),
+   --bg-card/--border/--text-main/--text-muted/--accent (MobMaker),
+   --cyber-card/--cyber-border/--cyber-neon (SQLGenerator). */
+.site-nav {
+  --snav-bg: var(--panel, var(--bg-card, var(--cyber-card, transparent)));
+  --snav-ink: var(--ink, var(--text-main, #e2e8f0));
+  --snav-mute: var(--mute, var(--text-muted, #94a3b8));
+  --snav-line: var(--line, var(--border, var(--cyber-border, #334155)));
+  --snav-acc: var(--acc, var(--accent, var(--cyber-neon, #00d4ff)));
+  --snav-accfg: var(--accfg, #fff);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .2rem;
+  padding: .15rem;
+  border: 1px solid var(--snav-line);
+  border-radius: 8px;
+  background: var(--snav-bg);
+}
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: .2rem .55rem;
+  border-radius: 6px;
+  color: var(--snav-mute);
+  font-size: .75rem;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.site-nav a:hover { color: var(--snav-ink); background: rgba(127, 127, 127, .14); }
+.site-nav a[aria-current="page"] { background: var(--snav-acc); color: var(--snav-accfg); font-weight: 600; }
