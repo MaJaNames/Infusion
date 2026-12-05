@@ -33,6 +33,7 @@ jobs:
           node tests/smoke.test.mjs
           node tests/parser.test.mjs
           node tests/relationships.test.mjs
+          node tests/subsites.test.mjs
 
       # Даёт base_url проекта (например, https://majanames.github.io/Infusion).
       - id: pages

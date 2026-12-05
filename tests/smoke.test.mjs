@@ -611,12 +611,12 @@ check('ID: страница-редирект со старой ссылки', le
   && legacyPage.includes(`/Infusion/#db/items/${ogItem.id}`) && legacyPage.includes('name="robots" content="noindex, follow"'));
 
 // SQLGenerator — автономная страница: нечёткий поиск в редакторе записей.
-const sqlGenHtml = readFileSync(new URL('../SQLGenerator/index.html', import.meta.url), 'utf8');
-check('SQLGenerator: встроенный fuzzy-поиск', sqlGenHtml.includes('const sgFuzzy = (function ()')
-  && sqlGenHtml.includes('sgFuzzy.fuzzyScore(q,') && sqlGenHtml.includes('.sort((a, b) => b.score - a.score)'));
-check('SQLGenerator: список таблиц строится из снимка', sqlGenHtml.includes('refreshEditorTableList(')
-  && sqlGenHtml.includes('inferEditorTableMeta(') && sqlGenHtml.includes('label: "Подклассы"')
-  && sqlGenHtml.includes('label: "Маневры"'));
+const sqlGenSource = readFileSync(new URL('../SQLGenerator/app.js', import.meta.url), 'utf8');
+check('SQLGenerator: встроенный fuzzy-поиск', sqlGenSource.includes('const sgFuzzy = (function ()')
+  && sqlGenSource.includes('sgFuzzy.fuzzyScore(q,') && sqlGenSource.includes('.sort((a, b) => b.score - a.score)'));
+check('SQLGenerator: список таблиц строится из снимка', sqlGenSource.includes('refreshEditorTableList(')
+  && sqlGenSource.includes('inferEditorTableMeta(') && sqlGenSource.includes('label: "Подклассы"')
+  && sqlGenSource.includes('label: "Маневры"'));
 
 // Код сборки: base64url от JSON карточки.
 const charCode = charToCode(c);
@@ -764,10 +764,12 @@ check('сущность доступна только Новусситу', !pola
 check('подсказки: списки вместо сплошного текста', helpBlock('char').includes('<ul>') && helpBlock('char').includes('Хранилище') && helpBlock('db').includes('<li>'));
 check('подсказки: гараж, текущее ОЗ и клиника', helpBlock('util').includes('вкладками') && helpBlock('util').includes('Текущее ОЗ') && helpBlock('util').includes('Выгрузка') && helpBlock('char').includes('Клиника:'));
 const swSource = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const swRegisterSource = readFileSync(new URL('../js/core/sw-register.js', import.meta.url), 'utf8');
 const indexSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const cssSource = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 check('комбобокс: строки не сжимаются в плоском списке', /\.combo-opt\{[^}]*flex:0 0 auto/.test(cssSource));
-check('обновление интерфейса: service worker и свежие файлы', swSource.includes("cache: 'no-store'") && indexSource.includes("register('sw.js'"));
+check('обновление интерфейса: service worker и свежие файлы', swSource.includes("cache: 'no-store'")
+  && swRegisterSource.includes("register('sw.js'") && indexSource.includes('js/core/sw-register.js'));
 check('иконка сайта: paw.webp', indexSource.includes('rel="icon"') && indexSource.includes('assets/icons/paw.webp'));
 check('обновление интерфейса: данные персонажа не затрагиваются', !swSource.includes('localStorage') && !swSource.includes('indexedDB'));
 const mainSource = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');

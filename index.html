@@ -16,20 +16,7 @@
 <link rel="icon" type="image/webp" href="assets/icons/paw.webp">
 <link rel="apple-touch-icon" href="assets/icons/paw.webp">
 <title>Инфузия</title>
-<script>
-// Режим интерфейса до первой отрисовки: узкий экран или сенсорное устройство (в т.ч. телефон в ландшафте).
-(() => {
-  const root = document.documentElement, coarse = matchMedia('(pointer: coarse)');
-  const update = () => {
-    const touch = (navigator.maxTouchPoints || 0) > 0 || coarse.matches;
-    root.dataset.ui = innerWidth <= 700 || (touch && innerWidth <= 1024) ? 'mobile' : 'desktop';
-  };
-  update();
-  addEventListener('resize', update, { passive: true });
-  addEventListener('orientationchange', update);
-  coarse.addEventListener?.('change', update);
-})();
-</script>
+<script src="js/core/ui-mode.js"></script>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -45,22 +32,6 @@
 </main>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="js/main.js"></script>
-<script>
-// Обновление интерфейса без ручной чистки кэша. Данные персонажа в localStorage не затрагиваются.
-(() => {
-  if (!('serviceWorker' in navigator)) return;
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    let reloaded = false;
-    try { reloaded = sessionStorage.getItem('infusion-sw-reloaded') === '1'; } catch { /* приватный режим */ }
-    if (hadController || reloaded) return;
-    try { sessionStorage.setItem('infusion-sw-reloaded', '1'); } catch { /* приватный режим */ }
-    location.reload();
-  });
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-    .then((reg) => reg.update())
-    .catch(() => { /* service worker недоступен */ });
-})();
-</script>
+<script src="js/core/sw-register.js"></script>
 </body>
 </html>

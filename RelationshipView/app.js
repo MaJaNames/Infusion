@@ -10,38 +10,15 @@ import {
   supportsFileSystem, getStoredHandle, storeHandle, pickSaveFile,
   writeFile, queryPermission, downloadJson, todayName,
 } from './file.js';
+import { bindThemeButton, watchSystemTheme } from '../js/core/theme-sync.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[char]));
 
-const THEME_KEY = 'infusion.theme';
 const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>';
 const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>';
-
-/* ---------- тема ---------- */
-
-function applyTheme() {
-  let saved = null;
-  try { saved = localStorage.getItem(THEME_KEY); } catch { /* приватный режим */ }
-  const explicit = saved === 'dark' || saved === 'light';
-  const dark = saved === 'dark' || (!explicit && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  const button = $('#theme-btn');
-  if (button) {
-    button.innerHTML = dark ? SUN : MOON;
-    button.title = dark ? 'Светлая тема' : 'Тёмная тема';
-    button.setAttribute('aria-label', dark ? 'Включить светлую тему' : 'Включить тёмную тему');
-  }
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-}
-
-function toggleTheme() {
-  const dark = document.documentElement.dataset.theme === 'dark';
-  try { localStorage.setItem(THEME_KEY, dark ? 'light' : 'dark'); } catch { /* ничего */ }
-  applyTheme();
-}
 
 /* ---------- состояние ---------- */
 
@@ -1134,8 +1111,8 @@ function closePanel() {
 /* ---------- инициализация ---------- */
 
 function init() {
-  applyTheme();
-  $('#theme-btn')?.addEventListener('click', toggleTheme);
+  bindThemeButton($('#theme-btn'), { sun: SUN, moon: MOON });
+  watchSystemTheme();
 
   const hasAllCoords = graphData.nodes.length > 0
     && graphData.nodes.every((node) => Number.isFinite(node.x) && Number.isFinite(node.y));
@@ -1279,13 +1256,6 @@ function init() {
       if (selected.kind === 'node') deleteNode(selected.id);
       else deleteLink(selected.id);
     }
-  });
-
-  // Системная тема, если пользователь не выбирал вручную
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    let saved = null;
-    try { saved = localStorage.getItem(THEME_KEY); } catch { /* ничего */ }
-    if (saved !== 'dark' && saved !== 'light') applyTheme();
   });
 
   // Привязанный файл из прошлого раза

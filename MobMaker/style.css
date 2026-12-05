@@ -15,6 +15,48 @@
     --ok-color: #10b981;
 }
 
+/* Светлая тема — тот же ключ infusion.theme, что и у основного сайта. */
+:root[data-theme="light"] {
+    --bg-main: #f4f5f8;
+    --bg-card: #ffffff;
+    --bg-input: #ffffff;
+    --border: #d6dae4;
+    --accent: #6d28d9;
+    --accent-hover: #5b21b6;
+    --text-main: #1f2430;
+    --text-muted: #5d6779;
+    --p1-color: #dc2626;
+    --p2-color: #c2410c;
+    --p3-color: #a16207;
+    --p4-color: #1d4ed8;
+    --p5-color: #7e22ce;
+    --ok-color: #047857;
+}
+
+:root[data-theme="light"] header { background: rgba(244, 245, 248, 0.95); }
+:root[data-theme="light"] pre { background: #ffffff; color: var(--text-main); }
+:root[data-theme="light"] .mob-sheet {
+    background: radial-gradient(circle at 100% 0%, rgba(139, 92, 246, 0.08), transparent 42%), #ffffff;
+}
+:root[data-theme="light"] .attack-editor,
+:root[data-theme="light"] .stat-pill { background: #f8f9fc; }
+:root[data-theme="light"] .effect-chip:hover { border-color: #b9bfcc; }
+:root[data-theme="light"] .p1-bg,
+:root[data-theme="light"] .btn-del,
+:root[data-theme="light"] .btn-icon.danger:hover,
+:root[data-theme="light"] .weakness-chip-out { color: #b91c1c; }
+:root[data-theme="light"] .p2-bg { color: #9a3412; }
+:root[data-theme="light"] .p3-bg { color: #854d0e; }
+:root[data-theme="light"] .p4-bg,
+:root[data-theme="light"] .gear-tag-org,
+:root[data-theme="light"] .passive-chip { color: #1d4ed8; }
+:root[data-theme="light"] .p5-bg,
+:root[data-theme="light"] .effective-stats b,
+:root[data-theme="light"] .effect-out b,
+:root[data-theme="light"] .global-chip { color: #6b21a8; }
+:root[data-theme="light"] .immunity-chip-out { color: #047857; }
+:root[data-theme="light"] .gear-tag-cult { color: #92400e; }
+
 * { box-sizing: border-box; }
 
 body {
