@@ -149,6 +149,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:.35rem .6rem;border-bott
 .char-tab.on .tab-grip{color:var(--accfg);opacity:.8}
 .garage-tabs button .tab-grip,.broker-sellers button .tab-grip{padding:0 .02rem 0 0;font-size:.95em}
 .broker-sellers button{display:inline-flex;align-items:center;gap:.2rem}
+.tab-reorderable{user-select:none;-webkit-user-select:none}
 .tab-dragging{opacity:.5;outline:1px dashed var(--acc);outline-offset:-1px}
 .tabs-dragging{cursor:grabbing}
 .tabs-dragging .tab-reorderable{cursor:grabbing}
