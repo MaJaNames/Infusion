@@ -5,7 +5,7 @@ import {
   blankRO, blankROStatus, roRank, roRankText, normalizeROStatus, bmetLimit,
   BEAST_SLOTS, BEAST_RARITIES, BEAST_EXTRA_L_ABILITY, ROBOT_IMPLANTS,
 } from '../character/rules.js';
-import { exportChar, importChar, blankChar, charToCode, codeToChar } from '../core/storage.js';
+import { exportChar, importChar, blankChar, charToCode, codeToChar, charEntries, addChar, selectChar, removeChar, activeCharId } from '../core/storage.js';
 import { canonId } from '../core/ids.js';
 import { showToast } from '../core/toast.js';
 import {
@@ -655,6 +655,19 @@ export function statsBarsText(c, d) {
 
 const statSigned = (v) => `${v > 0 ? '+' : ''}${num(v)}`;
 
+// Вкладки персонажей: имя, переключение, удаление и создание нового.
+function characterTabs() {
+  const entries = charEntries();
+  const many = entries.length > 1;
+  return `<div class="char-tabs" role="tablist" aria-label="Персонажи">
+    ${entries.map((e) => `<span class="char-tab${e.active ? ' on' : ''}">
+      <button type="button" role="tab" data-char-tab="${esc(e.id)}" aria-selected="${e.active}" title="${esc(e.name || 'Без имени')}">${esc(e.name || 'Без имени')}</button>
+      ${many ? `<button type="button" class="x" data-char-del="${esc(e.id)}" title="Удалить персонажа" aria-label="Удалить персонажа">✕</button>` : ''}
+    </span>`).join('')}
+    <button type="button" class="char-tab-add" data-char-add title="Новый персонаж" aria-label="Новый персонаж">＋</button>
+  </div>`;
+}
+
 // Переключатель «Карточка / Статы» живёт на уровне всей вкладки «Персонаж».
 function pageTabs() {
   const tabs = [['sheet', 'Карточка'], ['stats', 'Статы']];
@@ -963,9 +976,9 @@ export function render(ctx) {
   const full = r.skillCount >= r.skillLimit;
   const issues = Object.entries(r.statIssues);
 
-  if (UI.page === 'stats') return `${pageTabs()}${statsPanel(c, d)}`;
+  if (UI.page === 'stats') return `${characterTabs()}${pageTabs()}${statsPanel(c, d)}`;
 
-  return `${pageTabs()}<div class="char-layout">
+  return `${characterTabs()}${pageTabs()}<div class="char-layout">
     <div class="char-col">
       <section class="panel"><div class="grid">
         <label>Имя<input data-p="name" value="${esc(c.name)}"></label><label>Игрок<input data-p="player" value="${esc(c.player)}"></label>
@@ -1005,7 +1018,7 @@ export function render(ctx) {
           <label>Вставить код<textarea data-char-code rows="2" placeholder="INF1.…" spellcheck="false"></textarea></label>
           <div class="btns"><button data-a="import-char-code">Загрузить код</button></div>
         </details>
-        <p class="meta">Сброс очищает только карточку персонажа. Гараж, роботы, тема и кэш базы остаются. Полная выгрузка всех данных — в «Настройках».</p>
+        <p class="meta">Сброс очищает только карточку текущего персонажа. Импорт из .json и кода добавляет нового персонажа отдельной вкладкой. Гараж, роботы, тема и кэш базы остаются. Полная выгрузка всех данных — в «Настройках».</p>
         <p id="char-msg" class="meta">${esc(DATA_MSG)}</p></section>
     </div>
     <div class="char-col">
@@ -1134,9 +1147,9 @@ export function bind(root, ctx) {
       const file = e.target.files?.[0];
       if (!file) return;
       importChar(file).then((imported) => {
-        ctx.char = imported;
-        ctx.save();
-        DATA_MSG = 'Персонаж загружен: ' + (ctx.char.name || 'без имени');
+        ctx.char = addChar(imported);
+        DATA_MSG = 'Персонаж добавлен новой вкладкой: ' + (ctx.char.name || 'без имени');
+        ctx.markSaved?.();
         ctx.rerender();
       }).catch((err) => {
         DATA_MSG = err.message;
@@ -1260,6 +1273,42 @@ export function bind(root, ctx) {
     }
   };
   root.onclick = (e) => {
+    // Переключение, создание и удаление вкладок персонажа.
+    const charTab = e.target.closest('[data-char-tab]');
+    if (charTab) {
+      const id = charTab.dataset.charTab;
+      if (id && id !== activeCharId()) {
+        const next = selectChar(id);
+        if (next) {
+          ctx.char = next;
+          DATA_MSG = '';
+          ctx.markSaved?.();
+          ctx.rerender();
+        }
+      }
+      return;
+    }
+    if (e.target.closest('[data-char-add]')) {
+      ctx.char = addChar(blankChar());
+      UI.page = 'sheet';
+      UI.tab = 'pockets';
+      DATA_MSG = 'Создан новый персонаж.';
+      ctx.markSaved?.();
+      ctx.rerender();
+      return;
+    }
+    const charDel = e.target.closest('[data-char-del]');
+    if (charDel) {
+      const id = charDel.dataset.charDel;
+      const name = charEntries().find((x) => x.id === id)?.name || 'без имени';
+      if (typeof confirm === 'function' && !confirm(`Удалить персонажа «${name}»?`)) return;
+      const res = removeChar(id);
+      if (res.wasActive) ctx.char = res.char;
+      DATA_MSG = 'Персонаж удалён.';
+      ctx.markSaved?.();
+      ctx.rerender();
+      return;
+    }
     const pageTab = e.target.closest('[data-page-tab]');
     if (pageTab) {
       UI.page = pageTab.dataset.pageTab === 'stats' ? 'stats' : 'sheet';
@@ -1307,9 +1356,9 @@ export function bind(root, ctx) {
     if (action === 'import-char-code') {
       const raw = root.querySelector('[data-char-code]')?.value;
       try {
-        ctx.char = codeToChar(raw);
-        ctx.save();
-        DATA_MSG = 'Персонаж загружен из кода сборки.';
+        ctx.char = addChar(codeToChar(raw));
+        DATA_MSG = 'Персонаж добавлен из кода сборки новой вкладкой.';
+        ctx.markSaved?.();
       } catch (err) {
         DATA_MSG = err.message;
       }
@@ -1328,7 +1377,7 @@ export function bind(root, ctx) {
       window.print();
       return;
     }
-    if (action === 'reset-char' && (typeof confirm !== 'function' || confirm('Сбросить персонажа? Гараж, роботы и настройки останутся.'))) {
+    if (action === 'reset-char' && (typeof confirm !== 'function' || confirm('Сбросить текущего персонажа? Гараж, роботы и настройки останутся.'))) {
       ctx.char = blankChar();
       ctx.save();
       DATA_MSG = 'Персонаж сброшен.';

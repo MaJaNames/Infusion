@@ -130,6 +130,19 @@ table{border-collapse:collapse;width:100%}td,th{padding:.35rem .6rem;border-bott
 .subtabs .wip{font-size:.62rem;letter-spacing:.04em;border:1px solid currentColor;border-radius:3px;padding:0 .2rem;vertical-align:.08em}
 .subtabs-select,.tabs-select{display:none;width:100%;font-weight:600;background:var(--panel)}
 
+/* Вкладки персонажей: маленькие, с именем, удалением и кнопкой «＋». */
+.char-tabs{display:flex;gap:.3rem;flex-wrap:wrap;align-items:center;margin:.55rem 0 .1rem;padding-bottom:.45rem;border-bottom:1px solid var(--line)}
+.char-tab{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;background:var(--panel);overflow:hidden;max-width:100%}
+.char-tab.on{border-color:var(--acc);background:var(--acc)}
+.char-tab>button{border:0;background:none;color:var(--mute);font:inherit;font-size:.85rem;cursor:pointer;padding:.32rem .55rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:15rem}
+.char-tab.on>button{color:var(--accfg)}
+.char-tab>button:hover{background:rgba(127,127,127,.12)}
+.char-tab.on>button:hover{background:rgba(0,0,0,.1)}
+.char-tab .x{padding:.32rem .4rem;opacity:.65;font-size:.75em}
+.char-tab .x:hover{opacity:1}
+.char-tab-add{border:1px dashed var(--line);background:none;color:var(--mute);border-radius:6px;padding:.3rem .6rem;cursor:pointer;font:inherit;line-height:1}
+.char-tab-add:hover{border-color:var(--acc);color:var(--acc)}
+
 /* ===== Базы данных: сортировка и выдвижной лист фильтров ===== */
 .db-toolbar{align-items:flex-end}
 .db-toolbar input[type=search]{flex:1 1 18rem;max-width:28rem}
@@ -417,6 +430,8 @@ button.stat-card:hover{border-color:var(--mute)}
 :root[data-ui=mobile] .add select{grid-column:2;width:100%;min-width:0}
 :root[data-ui=mobile] .add button{grid-column:1/-1;width:100%}
 :root[data-ui=mobile] input[type=search]{min-width:0}
+:root[data-ui=mobile] .char-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.5rem}
+:root[data-ui=mobile] .char-tab>button{max-width:11rem}
 :root[data-ui=mobile] .subtabs,
 :root[data-ui=mobile] .db-tabs,
 :root[data-ui=mobile] .util-tabs{display:none}
@@ -575,7 +590,7 @@ details.row.is-permalink>summary b{color:var(--acc)}
 @media print{
   @page{margin:12mm}
   body{background:#fff;color:#000}
-  header,#help,.toasts,.tabs,.subtabs,.page-tabs,.toolbar,.db-toolbar,.filters-backdrop,.db-filters,.char-code,.btns,.x,.row-share,.row-inv{display:none!important}
+  header,#help,.toasts,.tabs,.subtabs,.page-tabs,.char-tabs,.toolbar,.db-toolbar,.filters-backdrop,.db-filters,.char-code,.btns,.x,.row-share,.row-inv{display:none!important}
   main{max-width:none;padding:0}
   body.print-char #app>*:not(.print-sheet){display:none!important}
   body.print-char .print-sheet{display:block!important;color:#000}

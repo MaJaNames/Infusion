@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { indexData, optLabel, num, esc, label, RARITY_SHORT } from '../js/core/util.js';
 import { fuzzyScore } from '../js/core/fuzzy.js';
 import { probability, targetFromVer, verFromTarget } from '../js/core/probability.js';
-import { blankChar, normChar, charToCode, codeToChar, CHAR_VERSION } from '../js/core/storage.js';
+import { blankChar, normChar, charToCode, codeToChar, CHAR_VERSION, loadChar, saveChar, loadChars, saveChars, charEntries, addChar, selectChar, removeChar, activeCharId, normalizeChars } from '../js/core/storage.js';
 import { pruneMissing } from '../js/core/prune.js';
 import { favoriteKey, isFavorite, toggleFavorite, favoriteCount } from '../js/core/favorites.js';
 import { loadData, getSourcePreference, setSourcePreference, SOURCE_LIVE, SOURCE_SNAPSHOT } from '../js/core/data-source.js';
@@ -1326,6 +1326,35 @@ try {
   clickInv('-1'); clickInv('-1');
   check('инвентарь: на нуле запись удаляется и не уходит в минус', pocket() === 0
     && !invCtx.char.pockets.some((e) => e.id === '0x0001'));
+
+  // Несколько персонажей: старый одиночный ключ мигрирует в набор вкладок.
+  mem.delete('infusion.chars'); mem.delete('infusion.char');
+  localStorage.setItem('infusion.char', JSON.stringify({ ...blankChar(), name: 'Старый' }));
+  check('персонажи: старая карточка подхватывается', loadChar().name === 'Старый'
+    && charEntries().length === 1 && charEntries()[0].name === 'Старый' && charEntries()[0].active);
+  saveChar({ ...loadChar(), name: 'Старый 2' });
+  check('персонажи: сохранение пишет активную карточку и старый ключ', loadChar().name === 'Старый 2'
+    && JSON.parse(mem.get('infusion.char')).name === 'Старый 2' && mem.has('infusion.chars'));
+  const secondChar = addChar({ ...blankChar(), name: 'Второй' });
+  const secondId = activeCharId();
+  check('персонажи: новый добавляется вкладкой', secondChar.name === 'Второй'
+    && charEntries().length === 2 && secondId !== charEntries()[0].id);
+  const firstId = charEntries()[0].id;
+  check('персонажи: переключение вкладки', selectChar(firstId).name === 'Старый 2' && activeCharId() === firstId);
+  const removed = removeChar(secondId);
+  check('персонажи: удаление вкладки', removed.wasActive === false
+    && charEntries().length === 1 && loadChar().name === 'Старый 2');
+  const restored = normalizeChars({ active: 'b', list: [
+    { id: 'a', char: { ...blankChar(), name: 'A' } },
+    { id: 'b', char: { ...blankChar(), name: 'B' } },
+  ] });
+  check('персонажи: копия с несколькими карточками', restored.active === 'b'
+    && restored.list.length === 2 && restored.list[1].char.name === 'B');
+  saveChars(restored);
+  check('персонажи: набор сохраняется целиком', loadChars().list.length === 2 && loadChar().name === 'B');
+  const tabsHtml = character.render({ ...ctx, char: loadChar() });
+  check('персонажи: вкладки в карточке', tabsHtml.includes('data-char-tab="a"')
+    && tabsHtml.includes('data-char-tab="b"') && tabsHtml.includes('data-char-add'));
 } finally {
   if (realLocalStorage === undefined) delete globalThis.localStorage;
   else globalThis.localStorage = realLocalStorage;

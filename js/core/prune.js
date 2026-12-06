@@ -1,7 +1,7 @@
 // Когда запись удаляют из базы, ссылки на неё остаются в сохранённой карточке,
 // гараже и роботах. Рендер их молча игнорирует, поэтому мусор копится незаметно.
 // Здесь ссылки вычищаются по свежим справочникам; операцию можно откатить.
-import { saveChar } from './storage.js';
+import { loadChars, saveChars } from './storage.js';
 import { canonId } from './ids.js';
 import { G, saveGarage } from '../modules/autoshop/store.js';
 import { R, saveRobots } from '../modules/robots/store.js';
@@ -21,56 +21,66 @@ export function pruneMissing(ctx) {
   const items = setOf(d.items), cards = setOf(d.cards), skills = setOf(d.skills);
   const abilities = setOf(d.abilities), traits = setOf(d.traits), essences = setOf(d.essences);
   const races = setOf(d.races), beasts = setOf(d.beasts), subclasses = setOf(d.subclasses);
-  const beforeChar = JSON.parse(JSON.stringify(c));
   const beforeGarage = JSON.parse(JSON.stringify(G));
   const beforeRobots = JSON.parse(JSON.stringify(R));
   const counts = {};
   const bump = (group, n) => { if (n) counts[group] = (counts[group] || 0) + n; };
   const countDiff = (group, was, now) => bump(group, was - now);
 
-  // Карточка персонажа.
-  let was;
-  for (const [key, set, group] of [['race', races, 'раса'], ['trait', traits, 'черта'], ['essence', essences, 'сущность']]) {
-    if (c[key] && !valid(set, c[key])) { c[key] = null; bump(group, 1); }
-  }
-  // Пока снимок без новых таблиц, чистить специализацию нельзя — иначе потеряем валидную ссылку.
-  if (subclasses.size && c.specialization && !valid(subclasses, c.specialization)) { c.specialization = null; bump('специализация', 1); }
-  was = (c.skills || []).length;
-  if (Array.isArray(c.skills)) c.skills = c.skills.filter((s) => s && valid(skills, s.id));
-  countDiff('навыки', was, (c.skills || []).length);
+  // Чистим все карточки, иначе у неактивных персонажей копится мусор.
+  // Активная — живой объект ctx.char, остальные берём из хранилища.
+  const store = loadChars();
+  let activeEntry = store.list.find((e) => e.id === store.active);
+  if (!activeEntry) { activeEntry = { id: store.active, char: c }; store.list.push(activeEntry); }
+  activeEntry.char = c;
+  const chars = store.list.map((e) => e.char);
+  const beforeChars = chars.map((ch) => JSON.parse(JSON.stringify(ch)));
 
-  if (Array.isArray(c.abilities)) {
-    was = c.abilities.filter(Boolean).length;
-    c.abilities = c.abilities.map((id) => (id && !valid(abilities, id) ? null : id));
-    countDiff('способности', was, c.abilities.filter(Boolean).length);
-  }
-  for (const [key, group] of [['pockets', 'хранилище'], ['repository', 'репозиторий']]) {
-    if (!Array.isArray(c[key])) continue;
-    const set = key === 'pockets' ? items : cards;
-    was = c[key].length;
-    c[key] = c[key].filter((e) => e && valid(set, e.id));
-    countDiff(group, was, c[key].length);
-  }
-  for (const [key, group] of [['equipment', 'экипировка'], ['implants', 'импланты'], ['clinicImplants', 'клиника']]) {
-    if (!Array.isArray(c[key])) continue;
-    was = c[key].length;
-    c[key] = c[key].filter((id) => valid(items, id));
-    countDiff(group, was, c[key].length);
-  }
-  if (Array.isArray(c.beasts)) {
-    was = c.beasts.length;
-    c.beasts = c.beasts.filter((id) => valid(beasts, id));
-    countDiff('звери', was, c.beasts.length);
-  }
-  for (const key of ['storage', 'statsWeapon']) {
-    if (c[key] && !valid(items, c[key])) { c[key] = null; bump('предметы', 1); }
-  }
-  const toggles = c.statsToggles;
-  for (const group of ['sources', 'effects']) {
-    if (!toggles?.[group] || typeof toggles[group] !== 'object') continue;
-    for (const key of Object.keys(toggles[group])) {
-      const m = /0x[0-9a-f]+/i.exec(key);
-      if (m && !items.has(canonId(m[0]))) { delete toggles[group][key]; bump('статы', 1); }
+  let was;
+  for (const ch of chars) {
+    // Карточка персонажа.
+    for (const [key, set, group] of [['race', races, 'раса'], ['trait', traits, 'черта'], ['essence', essences, 'сущность']]) {
+      if (ch[key] && !valid(set, ch[key])) { ch[key] = null; bump(group, 1); }
+    }
+    // Пока снимок без новых таблиц, чистить специализацию нельзя — иначе потеряем валидную ссылку.
+    if (subclasses.size && ch.specialization && !valid(subclasses, ch.specialization)) { ch.specialization = null; bump('специализация', 1); }
+    was = (ch.skills || []).length;
+    if (Array.isArray(ch.skills)) ch.skills = ch.skills.filter((s) => s && valid(skills, s.id));
+    countDiff('навыки', was, (ch.skills || []).length);
+
+    if (Array.isArray(ch.abilities)) {
+      was = ch.abilities.filter(Boolean).length;
+      ch.abilities = ch.abilities.map((id) => (id && !valid(abilities, id) ? null : id));
+      countDiff('способности', was, ch.abilities.filter(Boolean).length);
+    }
+    for (const [key, group] of [['pockets', 'хранилище'], ['repository', 'репозиторий']]) {
+      if (!Array.isArray(ch[key])) continue;
+      const set = key === 'pockets' ? items : cards;
+      was = ch[key].length;
+      ch[key] = ch[key].filter((e) => e && valid(set, e.id));
+      countDiff(group, was, ch[key].length);
+    }
+    for (const [key, group] of [['equipment', 'экипировка'], ['implants', 'импланты'], ['clinicImplants', 'клиника']]) {
+      if (!Array.isArray(ch[key])) continue;
+      was = ch[key].length;
+      ch[key] = ch[key].filter((id) => valid(items, id));
+      countDiff(group, was, ch[key].length);
+    }
+    if (Array.isArray(ch.beasts)) {
+      was = ch.beasts.length;
+      ch.beasts = ch.beasts.filter((id) => valid(beasts, id));
+      countDiff('звери', was, ch.beasts.length);
+    }
+    for (const key of ['storage', 'statsWeapon']) {
+      if (ch[key] && !valid(items, ch[key])) { ch[key] = null; bump('предметы', 1); }
+    }
+    const toggles = ch.statsToggles;
+    for (const group of ['sources', 'effects']) {
+      if (!toggles?.[group] || typeof toggles[group] !== 'object') continue;
+      for (const key of Object.keys(toggles[group])) {
+        const m = /0x[0-9a-f]+/i.exec(key);
+        if (m && !items.has(canonId(m[0]))) { delete toggles[group][key]; bump('статы', 1); }
+      }
     }
   }
 
@@ -104,12 +114,12 @@ export function pruneMissing(ctx) {
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   if (!total) return null;
-  saveChar(c); saveGarage(G); saveRobots(R);
+  saveChars(store); saveGarage(G); saveRobots(R);
   const undo = () => {
-    restore(c, beforeChar);
+    chars.forEach((ch, i) => restore(ch, beforeChars[i]));
     Object.assign(G, JSON.parse(JSON.stringify(beforeGarage)));
     Object.assign(R, JSON.parse(JSON.stringify(beforeRobots)));
-    saveChar(c); saveGarage(G); saveRobots(R);
+    saveChars(store); saveGarage(G); saveRobots(R);
   };
   return { total, text: Object.entries(counts).map(([k, n]) => `${k}: ${n}`).join(', '), undo };
 }

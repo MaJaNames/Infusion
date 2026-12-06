@@ -1,5 +1,5 @@
 import { esc } from '../core/util.js';
-import { downloadJson, normChar, saveChar } from '../core/storage.js';
+import { downloadJson, loadChars, saveChars, normalizeChars } from '../core/storage.js';
 import { loadData, getSourcePreference, setSourcePreference, SOURCE_LIVE, SOURCE_SNAPSHOT } from '../core/data-source.js';
 import { getTheme, setTheme } from '../core/theme.js';
 import { G, normGarage, saveGarage } from '../modules/autoshop/store.js';
@@ -18,7 +18,7 @@ export function render(ctx) {
   return `<section class="panel"><h2>Все данные</h2>
       <div class="btns"><button data-a="export-all">Выгрузить все данные в .json</button><button data-a="import-all">Загрузить все данные из .json</button>
         <input type="file" accept="application/json,.json" data-backup-file hidden></div>
-      <p class="meta">Полная выгрузка пользовательских данных: персонаж, транспорт Кочевника, роботы Техника, предложение посредника и тема оформления. Загрузка заменяет текущие данные содержимым файла. Загрузка и сброс персонажа — на вкладке «Персонаж».</p>
+      <p class="meta">Полная выгрузка пользовательских данных: персонажи, транспорт Кочевника, роботы Техника, предложение посредника и тема оформления. Загрузка заменяет текущих персонажей, транспорт, роботов, предложение посредника и тему содержимым файла. Загрузка и сброс персонажа — на вкладке «Персонаж».</p>
       <p id="msg" class="meta">${esc(flash)}</p></section>
     <section class="panel"><h2>Оформление</h2><div class="btns">${THEMES.map(([v, t]) => `<button data-theme="${v}" class="${getTheme() === v ? 'on' : ''}">${t}</button>`).join('')}</div></section>
     <section class="panel"><h2>Источник базы</h2>
@@ -31,22 +31,26 @@ export function render(ctx) {
       <p class="meta">Снимок автоматически обновляется раз в сутки: стабильно, но данные не обновляются в реальном времени. Автообновление подгружает данные напрямую из СУБД: Всегда актуальные данные, но могут быть задержки, если с СУБД будут какие-то проблемы. В случае если СУБД недоступна: переключается на режим "Снимок"</p>
       ${d.sourceFallback ? `<p class="meta bad">Не удалось обновить базу: ${esc(d.sourceError || 'нет связи')}. Показаны сохранённые данные.</p>` : ''}</section>
     <section class="panel system"><h2>Системные</h2>
-      <p class="meta">Полная очистка локальных данных сайта: персонаж, гараж, роботы, предложение посредника, тема, кэш базы и service worker. После этого страница перезагрузится.</p>
+      <p class="meta">Полная очистка локальных данных сайта: персонажи, гараж, роботы, предложение посредника, тема, кэш базы и service worker. После этого страница перезагрузится.</p>
       <div class="btns"><button class="danger" data-a="reset-cache">Сбросить кэш сайта</button></div></section>`;
 }
 
-// Загрузка полной резервной копии: заменяет персонажа, гараж, роботов и тему.
+// Загрузка полной резервной копии: заменяет персонажей, гараж, роботов и тему.
 function restoreBackup(text, ctx) {
   const raw = JSON.parse(text);
   if (!raw || typeof raw !== 'object' || raw.kind !== 'infusion-backup') throw new Error('это не резервная копия Инфузии');
-  if (raw.v !== undefined && raw.v !== 1 && raw.v !== 2) throw new Error('неизвестная версия резервной копии');
-  if (!raw.char || !raw.garage || !raw.robots) throw new Error('в резервной копии не хватает данных');
-  const ok = typeof confirm !== 'function' || confirm('Заменить текущего персонажа, транспорт, роботов и тему данными из файла?');
+  if (raw.v !== undefined && raw.v !== 1 && raw.v !== 2 && raw.v !== 3) throw new Error('неизвестная версия резервной копии');
+  const hasChars = raw.chars && Array.isArray(raw.chars.list) && raw.chars.list.some((e) => e && e.char);
+  if (!raw.char && !hasChars) throw new Error('в резервной копии нет персонажей');
+  if (!raw.garage || !raw.robots) throw new Error('в резервной копии не хватает данных');
+  const ok = typeof confirm !== 'function' || confirm('Заменить текущих персонажей, транспорт, роботов и тему данными из файла?');
   if (!ok) return false;
 
-  const char = normChar(raw.char);
-  ctx.char = char;
-  saveChar(char);
+  // Новые копии хранят все вкладки; старые — одну карточку в char.
+  const store = normalizeChars(hasChars ? raw.chars : { active: 'default', list: [{ id: 'default', char: raw.char }] });
+  saveChars(store);
+  const active = store.list.find((e) => e.id === store.active) || store.list[0];
+  ctx.char = active.char;
 
   Object.assign(G, normGarage(raw.garage));
   saveGarage(G);
@@ -60,7 +64,7 @@ function restoreBackup(text, ctx) {
   }
 
   if (raw.theme) setTheme(raw.theme);
-  FLASH = `Данные загружены: ${char.name || 'персонаж без имени'}.`;
+  FLASH = `Данные загружены: ${active.char.name || 'персонаж без имени'}${store.list.length > 1 ? ` (персонажей: ${store.list.length})` : ''}.`;
   ctx.rerender();
   return true;
 }
@@ -94,9 +98,15 @@ export function bind(root, ctx) {
     if (mode) { await switchSource(mode === SOURCE_LIVE ? SOURCE_LIVE : SOURCE_SNAPSHOT, root, ctx, msg); return; }
     if (a === 'reload-db') { await switchSource(getSourcePreference() || SOURCE_SNAPSHOT, root, ctx, msg); return; }
     if (a === 'export-all') {
+      // В копию кладём все вкладки; активную берём из ctx.char, чтобы не потерять
+      // ещё не сохранённое в хранилище изменение.
+      const chars = loadChars();
+      const activeEntry = chars.list.find((e) => e.id === chars.active);
+      if (activeEntry) activeEntry.char = ctx.char;
+      else chars.list.push({ id: chars.active, char: ctx.char });
       downloadJson({
-        v: 2, kind: 'infusion-backup', exportedAt: new Date().toISOString(),
-        char: ctx.char, garage: G, robots: R, broker: brokerStore, theme: getTheme(),
+        v: 3, kind: 'infusion-backup', exportedAt: new Date().toISOString(),
+        char: ctx.char, chars, garage: G, robots: R, broker: brokerStore, theme: getTheme(),
       }, 'infusion-backup.json');
       msg('Все данные выгружены.');
       return;
@@ -105,7 +115,7 @@ export function bind(root, ctx) {
       root.querySelector?.('[data-backup-file]')?.click();
       return;
     }
-    if (a === 'reset-cache' && (typeof confirm !== 'function' || confirm('Очистить весь кэш сайта: персонаж, гараж, роботов, предложение посредника, тему и базу? Страница перезагрузится.'))) {
+    if (a === 'reset-cache' && (typeof confirm !== 'function' || confirm('Очистить весь кэш сайта: персонажей, гараж, роботов, предложение посредника, тему и базу? Страница перезагрузится.'))) {
       try { localStorage.clear(); } catch { /* память браузера недоступна */ }
       try {
         if (typeof caches !== 'undefined') {
