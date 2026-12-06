@@ -1342,6 +1342,23 @@ try {
   check('инвентарь: на нуле запись удаляется и не уходит в минус', pocket() === 0
     && !invCtx.char.pockets.some((e) => e.id === '0x0001'));
 
+  // Карты сотворения кнопкой «＋ В инвентарь» попадают в репозиторий, а не в хранилище.
+  databases.setRoute('cards');
+  const card = d.cards[0];
+  check('режим добавления: у карт тоже есть счётчик', databases.render(invCtx).includes('data-inv-kind="repository"')
+    && databases.render(invCtx).includes(`data-inv="${card.id}"`));
+  invRoot.onchange({ target: { dataset: { invQty: card.id, name: card.name, invKind: 'repository' }, value: '3' } });
+  const repQty = () => invCtx.char.repository.find((e) => e.id === card.id)?.qty || 0;
+  check('режим добавления: карта попадает в репозиторий', repQty() === 3
+    && !invCtx.char.pockets.some((e) => e.id === card.id));
+  invRoot.onclick({
+    target: { closest: (s) => (s === '[data-inv]' ? { dataset: { inv: card.id, name: card.name, invKind: 'repository', delta: '1' } } : null) },
+    preventDefault() {}, stopPropagation() {},
+  });
+  check('инвентарь: кнопка добавляет карту в репозиторий', repQty() === 4);
+  check('инвентарь: счётчик карт показывает количество', databases.render(invCtx).includes(`data-inv-qty="${card.id}"`)
+    && databases.render(invCtx).includes('value="4"'));
+
   // Несколько персонажей: старый одиночный ключ мигрирует в набор вкладок.
   mem.delete('infusion.chars'); mem.delete('infusion.char');
   localStorage.setItem('infusion.char', JSON.stringify({ ...blankChar(), name: 'Старый' }));

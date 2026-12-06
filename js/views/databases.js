@@ -41,7 +41,7 @@ const RULE_GROUP_RANK = new Map(RULE_GROUPS.map((g, i) => [g, i]));
 const RULE_SUB_RANK = new Map([['Ранги', 0], ['Сущности', 1], ['Способности', 2], ['Мутации', 3], ['Общие правила', 4], ['Общие маневры', 5], ['Черты', 6]]);
 
 const dl = (pairs) => `<dl>${pairs.filter(([, v]) => v && v.length).map(([k, v]) => `<dt>${k}</dt><dd>${esc(Array.isArray(v) ? v.join(', ') : v)}</dd>`).join('')}</dl>`;
-const row = (cls, title, meta, price, body, o = {}) => `<details class="row ${cls}${o.permalink ? ' is-permalink' : ''}"${o.openKey ? ` data-row="${esc(o.openKey)}"` : ''}${o.open ? ' data-deep-open="1" open' : ''}><summary><div>${o.ord ? `<span class="row-no" title="Порядковый номер в data.json">#${num(o.ord)}</span>` : ''}${title}<div class="meta">${meta}${o.id ? ` <span class="row-id" title="ID в БД">ID ${esc(o.id)}</span>` : ''}</div></div><span class="row-side">${o.badge || ''}${o.fav ? `<button type="button" class="row-fav${isFavorite(o.fav.kind, o.fav.id) ? ' on' : ''}" data-fav="${esc(favoriteKey(o.fav.kind, o.fav.id))}" title="В избранное" aria-label="В избранное">★</button>` : ''}${o.inv ? `<span class="row-inv" title="Инвентарь персонажа"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-delta="-1"${o.inv.qty ? '' : ' disabled'} title="Убрать 1 шт." aria-label="Убрать 1 шт. из инвентаря">−</button><input class="inv-qty" type="number" min="0" max="9999" step="1" inputmode="numeric" data-inv-qty="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" value="${o.inv.qty}" aria-label="Количество в инвентаре"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-delta="1" title="Добавить 1 шт." aria-label="Добавить 1 шт. в инвентарь">+</button></span>` : ''}<span class="price">${price}</span>${o.share ? `<button type="button" class="row-share" data-share="${esc(o.share)}" title="${esc(o.shareTitle || 'Скопировать ссылку')}" aria-label="${esc(o.shareTitle || 'Скопировать ссылку')}">🔗</button>` : ''}</span></summary><div class="body">${body}</div></details>`;
+const row = (cls, title, meta, price, body, o = {}) => `<details class="row ${cls}${o.permalink ? ' is-permalink' : ''}"${o.openKey ? ` data-row="${esc(o.openKey)}"` : ''}${o.open ? ' data-deep-open="1" open' : ''}><summary><div>${o.ord ? `<span class="row-no" title="Порядковый номер в data.json">#${num(o.ord)}</span>` : ''}${title}<div class="meta">${meta}${o.id ? ` <span class="row-id" title="ID в БД">ID ${esc(o.id)}</span>` : ''}</div></div><span class="row-side">${o.badge || ''}${o.fav ? `<button type="button" class="row-fav${isFavorite(o.fav.kind, o.fav.id) ? ' on' : ''}" data-fav="${esc(favoriteKey(o.fav.kind, o.fav.id))}" title="В избранное" aria-label="В избранное">★</button>` : ''}${o.inv ? `<span class="row-inv" title="Инвентарь персонажа"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" data-delta="-1"${o.inv.qty ? '' : ' disabled'} title="Убрать 1 шт." aria-label="Убрать 1 шт. из инвентаря">−</button><input class="inv-qty" type="number" min="0" max="9999" step="1" inputmode="numeric" data-inv-qty="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" value="${o.inv.qty}" aria-label="Количество в инвентаре"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" data-delta="1" title="Добавить 1 шт." aria-label="Добавить 1 шт. в инвентарь">+</button></span>` : ''}<span class="price">${price}</span>${o.share ? `<button type="button" class="row-share" data-share="${esc(o.share)}" title="${esc(o.shareTitle || 'Скопировать ссылку')}" aria-label="${esc(o.shareTitle || 'Скопировать ссылку')}">🔗</button>` : ''}</span></summary><div class="body">${body}</div></details>`;
 const qtyLine = (qty) => (qty ? `<small>Кол-во: ${num(qty)}</small>` : '');
 const credits = (n) => money(n, 'credits');
 const tali = (n) => money(n, 'tali');
@@ -296,6 +296,8 @@ function shareUrl(path) {
 const deepIdOf = (kind, r) => (kind === 'parts' ? r.item?.id : r.id);
 // Сколько штук предмета уже лежит в кармане персонажа.
 const inPockets = (c, id) => (c?.pockets || []).filter((e) => e.id === id).reduce((n, e) => n + (Number(e.qty) || 0), 0);
+// Карты хранятся отдельно — в репозитории персонажа (вкладка «Репозиторий»).
+const inRepository = (c, id) => (c?.repository || []).filter((e) => e.id === id).reduce((n, e) => n + (Number(e.qty) || 0), 0);
 
 // Избранное хранится по виду пермалинка, а фильтр включается для подвкладки.
 const favKeep = (kind, tab, list, idOf = (x) => x.id) => (S.favOnly[tab] ? list.filter((x) => isFavorite(kind, idOf(x))) : list);
@@ -303,25 +305,25 @@ const favKeep = (kind, tab, list, idOf = (x) => x.id) => (S.favOnly[tab] ? list.
 // Собирает отфильтрованный и отсортированный список для текущей вкладки.
 function collect(d, c) {
   const q = S.q.trim(), f = S.filters[S.tab] || {};
-  const showInv = S.invMode && (S.tab === 'items' || S.tab === 'parts');
+  const showInv = S.invMode && (S.tab === 'items' || S.tab === 'cards' || S.tab === 'parts');
   const isOpen = (key) => !!S.openId && String(S.openId) === String(key);
   let rows, draw, sortKind = null, scores = null, ord = null;
   if (S.tab === 'items') {
     ({ rows, scores } = fuzzyFilter(favKeep('items', 'items', d.items.filter((i) => matches({ rar: i.rarity, category: i.category, organization: i.organization, iconic: i.iconic ? '1' : '0' }, f))),
       q, (i) => `${label(i)} ${i.description} ${i.category} ${i.organization} ${i.tag}`));
-    draw = (it, controls, o = {}) => itemRow(it, controls, { ...o, id: S.showIds ? it.id : null, openKey: `items:${it.id}`, open: isOpen(it.id), permalink: isOpen(it.id), share: permalinkPath('items', it.id), fav: { kind: 'items', id: it.id }, inv: showInv ? { id: it.id, name: it.name, qty: inPockets(c, it.id) } : null });
+    draw = (it, controls, o = {}) => itemRow(it, controls, { ...o, id: S.showIds ? it.id : null, openKey: `items:${it.id}`, open: isOpen(it.id), permalink: isOpen(it.id), share: permalinkPath('items', it.id), fav: { kind: 'items', id: it.id }, inv: showInv ? { id: it.id, name: it.name, kind: 'pockets', qty: inPockets(c, it.id) } : null });
     sortKind = 'items';
     ord = new Map(d.items.map((x, i) => [x, i + 1]));
   } else if (S.tab === 'cards') {
     ({ rows, scores } = fuzzyFilter(favKeep('cards', 'cards', d.cards.filter((c) => matches({ rar: c.rarity, classes: c.classes, school: c.school, essence: c.essence, creation: c.creation, consumable: c.consumable ? '1' : '0', iconic: c.iconic ? '1' : '0' }, f))),
       q, (c) => `${c.name} ${c.mechanics} ${c.school} ${arr(c.classes)} ${c.essence || ''}`));
-    draw = (cd, controls, o = {}) => cardRow(cd, controls, { ...o, id: S.showIds ? cd.id : null, openKey: `cards:${cd.id}`, open: isOpen(cd.id), permalink: isOpen(cd.id), share: permalinkPath('cards', cd.id), fav: { kind: 'cards', id: cd.id } });
+    draw = (cd, controls, o = {}) => cardRow(cd, controls, { ...o, id: S.showIds ? cd.id : null, openKey: `cards:${cd.id}`, open: isOpen(cd.id), permalink: isOpen(cd.id), share: permalinkPath('cards', cd.id), fav: { kind: 'cards', id: cd.id }, inv: showInv ? { id: cd.id, name: cd.name, kind: 'repository', qty: inRepository(c, cd.id) } : null });
     sortKind = 'cards';
     ord = new Map(d.cards.map((x, i) => [x, i + 1]));
   } else if (S.tab === 'parts') {
     ({ rows, scores } = fuzzyFilter(favKeep('items', 'parts', partsOf(d).filter((p) => matches({ rar: p.item.rarity, kind: p.stats.kind, organization: p.item.organization }, f)), (p) => p.item.id),
       q, (p) => `${label(p.item)} ${p.item.description} ${p.stats.unique || ''}`));
-    draw = (p, controls, o = {}) => partRow(p, { ...o, id: S.showIds ? p.item.id : null, openKey: `parts:${p.item.id}`, open: isOpen(p.item.id), permalink: isOpen(p.item.id), share: permalinkPath('items', p.item.id), shareTitle: 'Скопировать ссылку на предмет', fav: { kind: 'items', id: p.item.id }, inv: showInv ? { id: p.item.id, name: p.item.name, qty: inPockets(c, p.item.id) } : null });
+    draw = (p, controls, o = {}) => partRow(p, { ...o, id: S.showIds ? p.item.id : null, openKey: `parts:${p.item.id}`, open: isOpen(p.item.id), permalink: isOpen(p.item.id), share: permalinkPath('items', p.item.id), shareTitle: 'Скопировать ссылку на предмет', fav: { kind: 'items', id: p.item.id }, inv: showInv ? { id: p.item.id, name: p.item.name, kind: 'pockets', qty: inPockets(c, p.item.id) } : null });
     sortKind = 'parts';
   } else {
     ({ rows, scores } = fuzzyFilter(favKeep('rules', 'rules', rulesRows(d).filter((r) => matches({ group: r.group, sub: r.sub, rar: r.rarity }, f))),
@@ -386,7 +388,7 @@ export function render(ctx) {
       </div>`;
   return `<div class="tabs db-tabs">${TABS.map(([id, t]) => `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}">${t}</button>`).join('')}</div>
     <select class="tabs-select" data-tab-select="1" aria-label="Раздел базы данных">${TABS.map(([id, t]) => `<option value="${id}"${S.tab === id ? ' selected' : ''}>${t}</option>`).join('')}</select>
-    <div class="toolbar db-toolbar"><input type="search" data-k="q" placeholder="Поиск" value="${esc(S.q)}"><button type="button" class="inv-mode${S.invMode ? ' on' : ''}" data-inv-mode aria-pressed="${S.invMode}" title="Показывает счётчик в строках; клик по строке тоже добавляет 1 шт.">＋ В инвентарь</button><button type="button" class="filters-btn" data-filters-open aria-expanded="false" title="Открыть фильтры">Фильтры</button>${sortBar(S.tab)}
+    <div class="toolbar db-toolbar"><input type="search" data-k="q" placeholder="Поиск" value="${esc(S.q)}"><button type="button" class="inv-mode${S.invMode ? ' on' : ''}" data-inv-mode aria-pressed="${S.invMode}" title="Показывает счётчик в строках: предметы и детали — в хранилище, карты — в репозиторий">＋ В инвентарь</button><button type="button" class="filters-btn" data-filters-open aria-expanded="false" title="Открыть фильтры">Фильтры</button>${sortBar(S.tab)}
       <div class="db-filters" data-filters-panel>
         <div class="filters-head"><b>Фильтры</b><button type="button" class="x" data-filters-close title="Закрыть">✕</button></div>
         ${filterDefs(d, S.tab).map((f) => multi(f.k, f.label, f.options, cur[f.k])).join('')}
@@ -446,7 +448,7 @@ export function bind(root, ctx) {
   };
   root.onchange = (e) => {
     if (e.target.dataset?.invQty !== undefined) {
-      setQty(e.target.dataset.invQty, e.target.dataset.name, e.target.value);
+      setQty(e.target.dataset.invQty, e.target.dataset.name, e.target.value, e.target.dataset.invKind || 'pockets');
       return;
     }
     if (e.target.dataset.showIds !== undefined) {
@@ -485,26 +487,29 @@ export function bind(root, ctx) {
     }
     if (e.target.dataset.tabSelect !== undefined) setTab(e.target.value);
   };
-  // Абсолютная установка количества: Enter/blur в поле, 0 удаляет запись из кармана.
-  const setQty = (id, name, value) => {
+  // Абсолютная установка количества: Enter/blur в поле, 0 удаляет запись из списка.
+  // kind — 'pockets' для предметов и деталей, 'repository' для карт сотворения.
+  const setQty = (id, name, value, kind = 'pockets') => {
     const c = ctx.char;
     if (!c || !id) return;
-    if (!Array.isArray(c.pockets)) c.pockets = [];
+    if (!Array.isArray(c[kind])) c[kind] = [];
+    const list = c[kind];
     const next = Math.max(0, Math.min(9999, Math.floor(Number(value) || 0)));
-    const i = c.pockets.findIndex((x) => x.id === id);
+    const i = list.findIndex((x) => x.id === id);
     if (i >= 0) {
-      if (next === 0) c.pockets.splice(i, 1);
-      else c.pockets[i].qty = next;
-    } else if (next > 0) c.pockets.push({ id, qty: next });
+      if (next === 0) list.splice(i, 1);
+      else list[i].qty = next;
+    } else if (next > 0) list.push({ id, qty: next });
     ctx.save?.();
     res();
-    showToast(`Инвентарь: ${name || id} — ${num(next)} шт.`);
+    showToast(`${kind === 'repository' ? 'Репозиторий' : 'Инвентарь'}: ${name || id} — ${num(next)} шт.`);
   };
-  const changeQty = (id, name, delta) => {
+  const changeQty = (id, name, delta, kind = 'pockets') => {
     if (!delta) return;
-    const i = (ctx.char?.pockets || []).findIndex((x) => x.id === id);
-    const was = i >= 0 ? Number(ctx.char.pockets[i].qty) || 0 : 0;
-    setQty(id, name, was + delta);
+    const list = Array.isArray(ctx.char?.[kind]) ? ctx.char[kind] : [];
+    const i = list.findIndex((x) => x.id === id);
+    const was = i >= 0 ? Number(list[i].qty) || 0 : 0;
+    setQty(id, name, was + delta, kind);
   };
 
   root.onclick = (e) => {
@@ -514,7 +519,7 @@ export function bind(root, ctx) {
     if (inv) {
       e.preventDefault();
       e.stopPropagation();
-      changeQty(inv.dataset.inv, inv.dataset.name, Number(inv.dataset.delta));
+      changeQty(inv.dataset.inv, inv.dataset.name, Number(inv.dataset.delta), inv.dataset.invKind || 'pockets');
       return;
     }
     const del = e.target.closest('[data-filter-del]');
