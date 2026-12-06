@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { indexData, optLabel, num, esc, label, RARITY_SHORT } from '../js/core/util.js';
 import { fuzzyScore } from '../js/core/fuzzy.js';
 import { probability, targetFromVer, verFromTarget } from '../js/core/probability.js';
-import { blankChar, normChar, charToCode, codeToChar, CHAR_VERSION, loadChar, saveChar, loadChars, saveChars, charEntries, addChar, selectChar, removeChar, activeCharId, normalizeChars } from '../js/core/storage.js';
+import { blankChar, normChar, charToCode, codeToChar, CHAR_VERSION, loadChar, saveChar, loadChars, saveChars, charEntries, addChar, selectChar, removeChar, reorderChars, activeCharId, normalizeChars } from '../js/core/storage.js';
 import { pruneMissing } from '../js/core/prune.js';
 import { favoriteKey, isFavorite, toggleFavorite, favoriteCount } from '../js/core/favorites.js';
 import { loadData, getSourcePreference, setSourcePreference, SOURCE_LIVE, SOURCE_SNAPSHOT } from '../js/core/data-source.js';
@@ -23,10 +23,10 @@ import * as shop from '../js/modules/autoshop/view.js';
 import { partsOf } from '../js/modules/autoshop/parts.js';
 import { parsePart } from '../js/modules/autoshop/parser.js';
 import { summarize } from '../js/modules/autoshop/aggregate.js';
-import { G, importGarage, normGarage, currentVehicle, blankBuild } from '../js/modules/autoshop/store.js';
+import { G, importGarage, normGarage, currentVehicle, blankBuild, reorderVehicles } from '../js/modules/autoshop/store.js';
 import * as robotsView from '../js/modules/robots/view.js';
-import { R as robotStore, normRobot, importRobots } from '../js/modules/robots/store.js';
-import { B as brokerStore, blankOffer, blankPicks, normOffer, normBroker, isCultItem, showcaseRows, catalogRows, totals, discountFor, autoPrice, unitPrice, encodeOffer, decodeOffer, encodeOrder, decodeOrder } from '../js/modules/broker/store.js';
+import { R as robotStore, normRobot, importRobots, reorderRobots } from '../js/modules/robots/store.js';
+import { B as brokerStore, blankOffer, blankPicks, normOffer, normBroker, isCultItem, showcaseRows, catalogRows, totals, discountFor, autoPrice, unitPrice, encodeOffer, decodeOffer, encodeOrder, decodeOrder, upsertSeller, orderedSellerNames, saveSellerOrder } from '../js/modules/broker/store.js';
 import { robotRequirement, availableCount, robotStats, robotMissing, moduleChecked, moduleIsActive, moduleEnabled } from '../js/modules/robots/parts.js';
 
 const d = indexData(JSON.parse(readFileSync(new URL('../data/data.json', import.meta.url), 'utf8')));
@@ -468,6 +468,12 @@ const sellersAfter = JSON.parse(brokerMem.get('infusion.broker.sellers'));
 check('посредник: новая ссылка того же продавца перезаписывает запись', Object.keys(sellersAfter).length === 1
   && sellersAfter[brokerChar.name].code === secondCode
   && sellersAfter[brokerChar.name].offer.title === 'Новая витрина');
+upsertSeller({ name: 'Второй продавец', code: 'x', offer: blankOffer() });
+const sellerOrder = orderedSellerNames();
+check('посредник: новый продавец добавляется в конец', sellerOrder.length === 2
+  && sellerOrder[1] === 'Второй продавец');
+saveSellerOrder([...sellerOrder].reverse());
+check('посредник: вкладки продавцов меняются местами', orderedSellerNames().join('|') === [...sellerOrder].reverse().join('|'));
 brokerRoot.onchange({ target: { dataset: { brokerOrderQty: brokerWeapon.id, brokerFrom: 'order' }, value: '3' } });
 const savedClientOrder = JSON.parse(brokerMem.get('infusion.broker.order'));
 check('посредник: выбор клиента хранится отдельно от черновика', savedClientOrder.picks.order[brokerWeapon.id] === 3
@@ -663,6 +669,11 @@ clickShop('[data-add-vehicle]');
 let garageHtml = utilities.render(ctx);
 const vehicleIds = [...garageHtml.matchAll(/data-vehicle="([^"]+)"/g)].map((m) => m[1]);
 check('автомастерская: добавление второй машины', vehicleIds.length === 2 && garageHtml.includes('Транспорт 2'), vehicleIds.length);
+const [firstVehicleId, secondVehicleId] = vehicleIds;
+reorderVehicles([secondVehicleId, firstVehicleId]);
+check('автомастерская: вкладки меняются местами', G.vehicles.map((v) => v.id).join(',') === `${secondVehicleId},${firstVehicleId}`
+  && G.active === secondVehicleId);
+reorderVehicles([firstVehicleId, secondVehicleId]);
 
 const bodyPart = partsOf(d).find((p) => p.stats.kind === 'body');
 shopRoot.onchange({ target: { dataset: { b: 'body' }, value: bodyPart.item.id, type: 'select-one', tagName: 'SELECT' } });
@@ -1013,6 +1024,10 @@ robotStore.robots = [
   normRobot({ id: 'r-b2', name: 'Кладис', base: bmetKladis.id }),
 ];
 robotStore.active = 'r-b1';
+reorderRobots(['r-b2', 'r-b1']);
+check('роботы: вкладки меняются местами', robotStore.robots.map((r) => r.id).join(',') === 'r-b2,r-b1'
+  && robotStore.active === 'r-b1');
+reorderRobots(['r-b1', 'r-b2']);
 const limitChar = { ...blankChar(), class: 'Техник', implants: ['0x01ac'], ro: { ...blankRO(), 'Ацуши': -60 }, robots: ['r-b1'] };
 const limitHtml = character.render({ ...ctx, char: limitChar });
 check('Техник: РО «Ацуши» ограничивает число БМЕТов', limitHtml.includes('БМЕТ: 1 / 1') && /data-robot-use="r-b2"[^>]*disabled/.test(limitHtml));
@@ -1352,9 +1367,13 @@ try {
     && restored.list.length === 2 && restored.list[1].char.name === 'B');
   saveChars(restored);
   check('персонажи: набор сохраняется целиком', loadChars().list.length === 2 && loadChar().name === 'B');
+  reorderChars(['b', 'a']);
+  check('персонажи: вкладки меняются местами', charEntries().map((e) => e.id).join(',') === 'b,a'
+    && loadChars().list.map((e) => e.id).join(',') === 'b,a' && activeCharId() === 'b');
   const tabsHtml = character.render({ ...ctx, char: loadChar() });
   check('персонажи: вкладки в карточке', tabsHtml.includes('data-char-tab="a"')
-    && tabsHtml.includes('data-char-tab="b"') && tabsHtml.includes('data-char-add'));
+    && tabsHtml.includes('data-char-tab="b"') && tabsHtml.includes('data-char-add')
+    && tabsHtml.includes('data-char-id="a"') && tabsHtml.includes('tab-grip'));
 } finally {
   if (realLocalStorage === undefined) delete globalThis.localStorage;
   else globalThis.localStorage = realLocalStorage;

@@ -2,7 +2,8 @@ import { esc, num, label, optLabel, money, set, RC } from '../../core/util.js';
 import { comboList, closeCombos, openCombo, comboKeydown, installComboClose } from '../../core/combo.js';
 import { showToast } from '../../core/toast.js';
 import { fuzzyFilter } from '../../core/fuzzy.js';
-import { R, MAX_ROBOT_NAME, addRobot, removeRobot, saveRobots, currentRobot, exportRobots, importRobots } from './store.js';
+import { enableTabReorder } from '../../core/tab-reorder.js';
+import { R, MAX_ROBOT_NAME, addRobot, removeRobot, saveRobots, currentRobot, exportRobots, importRobots, reorderRobots } from './store.js';
 import { isRobotBase, isRobotWeapon, isRobotModule, isBmet, robotKind, robotKindLabel, robotBase, robotStats, availableCount, robotRequirement, robotMissing, moduleChecked, moduleIsActive, weaponIndex, hasImplant } from './parts.js';
 import { bmetLimit, ROBOT_IMPLANTS } from '../../character/rules.js';
 import { statChips } from '../autoshop/parts.js';
@@ -147,7 +148,8 @@ export function render(ctx) {
   const missingNote = missing.length
     ? `<div class="miss-note"><b>Нет в инвентаре:</b> ${missing.map((x) => `${esc(x.item ? label(x.item) : x.id)}${x.need > 1 ? ` ×${x.need}` : ''}${x.have ? ` (есть ${x.have})` : ''}`).join(', ')}. Робота можно собрать, но надеть — только когда всё появится.</div>`
     : '';
-  const tabs = R.robots.map((r) => `<button type="button" role="tab" data-robot="${esc(r.id)}" class="${r.id === R.active ? 'on' : ''}" aria-selected="${r.id === R.active}" title="${esc(robotStatsTip(r, ctx))}"><span class="garage-tab-name">${esc(r.name)}</span><span class="garage-count" title="Выбрано деталей">${r.base ? '1' : '0'}</span></button>`).join('');
+  const manyRobots = R.robots.length > 1;
+  const tabs = R.robots.map((r) => `<button type="button" role="tab" data-robot="${esc(r.id)}" class="${r.id === R.active ? 'on' : ''}" aria-selected="${r.id === R.active}" title="${esc(robotStatsTip(r, ctx))}">${manyRobots ? '<span class="tab-grip" aria-hidden="true" title="Перетащите вкладку, чтобы изменить порядок">⠿</span>' : ''}<span class="garage-tab-name">${esc(r.name)}</span><span class="garage-count" title="Выбрано деталей">${r.base ? '1' : '0'}</span></button>`).join('');
   const options = R.robots.map((r) => `<option value="${esc(r.id)}"${r.id === R.active ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
   const hp = robot.currentHp != null ? `${num(robot.currentHp)} / ${num(total.hp)}` : num(total.hp);
   const baseMissing = robot.base && !ctx.data.itemMap.get(robot.base);
@@ -423,4 +425,12 @@ export function bind(root, ctx) {
     root.addEventListener('toggle', root._robotPartToggle, true);
   }
   installComboClose();
+
+  enableTabReorder(root, {
+    selector: '[data-robot]',
+    idOf: (el) => el.dataset.robot,
+    onCommit: (ids) => {
+      if (reorderRobots(ids)) commit(ctx); else ctx.rerender();
+    },
+  });
 }

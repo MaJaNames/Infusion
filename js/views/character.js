@@ -5,7 +5,8 @@ import {
   blankRO, blankROStatus, roRank, roRankText, normalizeROStatus, bmetLimit,
   BEAST_SLOTS, BEAST_RARITIES, BEAST_EXTRA_L_ABILITY, ROBOT_IMPLANTS,
 } from '../character/rules.js';
-import { exportChar, importChar, blankChar, charToCode, codeToChar, charEntries, addChar, selectChar, removeChar, activeCharId } from '../core/storage.js';
+import { exportChar, importChar, blankChar, charToCode, codeToChar, charEntries, addChar, selectChar, removeChar, reorderChars, activeCharId } from '../core/storage.js';
+import { enableTabReorder } from '../core/tab-reorder.js';
 import { canonId } from '../core/ids.js';
 import { showToast } from '../core/toast.js';
 import {
@@ -660,7 +661,8 @@ function characterTabs() {
   const entries = charEntries();
   const many = entries.length > 1;
   return `<div class="char-tabs" role="tablist" aria-label="Персонажи">
-    ${entries.map((e) => `<span class="char-tab${e.active ? ' on' : ''}">
+    ${entries.map((e) => `<span class="char-tab${e.active ? ' on' : ''}" data-char-id="${esc(e.id)}">
+      ${many ? '<span class="tab-grip" aria-hidden="true" title="Перетащите вкладку, чтобы изменить порядок">⠿</span>' : ''}
       <button type="button" role="tab" data-char-tab="${esc(e.id)}" aria-selected="${e.active}" title="${esc(e.name || 'Без имени')}">${esc(e.name || 'Без имени')}</button>
       ${many ? `<button type="button" class="x" data-char-del="${esc(e.id)}" title="Удалить персонажа" aria-label="Удалить персонажа">✕</button>` : ''}
     </span>`).join('')}
@@ -1524,6 +1526,15 @@ export function bind(root, ctx) {
     });
   }
   installComboClose();
+
+  enableTabReorder(root, {
+    selector: '.char-tab',
+    idOf: (el) => el.dataset.charId,
+    onCommit: (ids) => {
+      if (!reorderChars(ids)) { ctx.rerender(); return; }
+      ctx.markSaved?.();
+    },
+  });
 }
 
 // Подссылки вида #char/beasts открывают нужную вкладку инвентаря, #char/stats — сводку статов.

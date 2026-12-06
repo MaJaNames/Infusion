@@ -66,6 +66,21 @@ if (!Array.isArray(stored?.vehicles) || !stored.vehicles.length) saveGarage(G);
 export const currentVehicle = () => G.vehicles.find((v) => v.id === G.active) || G.vehicles[0];
 export const partCount = (b) => [b.body, b.wheels, b.engine, ...b.weapons, ...b.modules].filter(Boolean).length;
 
+// Новый порядок вкладок транспорта; активная машина не меняется.
+export function reorderVehicles(ids) {
+  const byId = new Map(G.vehicles.map((v) => [v.id, v]));
+  const list = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const v = byId.get(id);
+    if (v) { list.push(v); byId.delete(id); }
+  }
+  for (const v of G.vehicles) if (byId.has(v.id)) list.push(v);
+  if (!list.length) return false;
+  G.vehicles = list;
+  saveGarage(G);
+  return true;
+}
+
 // Выгрузка всего гаража в JSON: резервная копия или перенос.
 export function exportGarage() {
   const payload = { v: 1, exportedAt: new Date().toISOString(), active: G.active, vehicles: G.vehicles };

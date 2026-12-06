@@ -6,6 +6,7 @@ import { canonId } from '../../core/ids.js';
 export const BROKER_KEY = 'infusion.broker';
 export const BROKER_ORDER_KEY = 'infusion.broker.order';
 export const BROKER_SELLERS_KEY = 'infusion.broker.sellers';
+export const BROKER_SELLERS_ORDER_KEY = 'infusion.broker.sellers.order';
 export const SHARE_PREFIX = 'BRK2.';
 export const ORDER_PREFIX = 'ORD2.';
 export const MAX_QTY = 9999;
@@ -149,11 +150,34 @@ export const saveSellers = (map) => {
   try { localStorage.setItem(BROKER_SELLERS_KEY, JSON.stringify(map)); } catch { /* память браузера недоступна */ }
 };
 
+// Порядок вкладок продавцов задаётся отдельно: новые имена добавляются в конец,
+// неизвестные старые записи остаются после известных.
+export const readSellerOrder = () => {
+  const raw = read(BROKER_SELLERS_ORDER_KEY);
+  return Array.isArray(raw) ? raw.filter((name) => typeof name === 'string' && name) : [];
+};
+
+export const saveSellerOrder = (names) => {
+  const list = (Array.isArray(names) ? names : []).filter((name) => typeof name === 'string' && name);
+  try { localStorage.setItem(BROKER_SELLERS_ORDER_KEY, JSON.stringify(list)); } catch { /* память браузера недоступна */ }
+};
+
+export const orderedSellerNames = (map = readSellers()) => {
+  const known = new Set(Object.keys(map));
+  const order = readSellerOrder().filter((name) => known.has(name));
+  for (const name of Object.keys(map).sort((a, b) => a.localeCompare(b, 'ru'))) {
+    if (!order.includes(name)) order.push(name);
+  }
+  return order;
+};
+
 export const upsertSeller = (entry) => {
   const norm = normSellerEntry(entry);
   const map = readSellers();
   map[norm.name] = norm;
   saveSellers(map);
+  const order = readSellerOrder();
+  if (!order.includes(norm.name)) saveSellerOrder([...order, norm.name]);
   return map;
 };
 

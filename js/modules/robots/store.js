@@ -54,6 +54,21 @@ export const saveRobots = (state = R) => { try { localStorage.setItem(ROBOTS_KEY
 export const R = normRobots(read(ROBOTS_KEY));
 export const currentRobot = () => R.robots.find((r) => r.id === R.active) || R.robots[0] || null;
 
+// Новый порядок вкладок роботов; активный робот не меняется.
+export function reorderRobots(ids) {
+  const byId = new Map(R.robots.map((r) => [r.id, r]));
+  const list = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const robot = byId.get(id);
+    if (robot) { list.push(robot); byId.delete(id); }
+  }
+  for (const robot of R.robots) if (byId.has(robot.id)) list.push(robot);
+  if (!list.length) return false;
+  R.robots = list;
+  saveRobots(R);
+  return true;
+}
+
 export function addRobot() {
   const used = new Set(R.robots.map((r) => r.name));
   let n = R.robots.length + 1;

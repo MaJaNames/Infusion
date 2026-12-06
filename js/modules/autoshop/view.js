@@ -1,8 +1,9 @@
 import { esc, num, label, opts, set, fieldValue, optLabel, money, RC } from '../../core/util.js';
 import { partsOf, KIND_LABEL, statChips, droneChips } from './parts.js';
 import { summarize } from './aggregate.js';
-import { G, MAX_NAME, blankBuild as blank, newId, currentVehicle as current, partCount, saveGarage, exportGarage, importGarage } from './store.js';
+import { G, MAX_NAME, blankBuild as blank, newId, currentVehicle as current, partCount, saveGarage, exportGarage, importGarage, reorderVehicles } from './store.js';
 import { comboList, closeCombos, openCombo, comboKeydown, installComboClose } from '../../core/combo.js';
+import { enableTabReorder } from '../../core/tab-reorder.js';
 import { showToast } from '../../core/toast.js';
 import { fuzzyFilter } from '../../core/fuzzy.js';
 
@@ -116,7 +117,8 @@ export function render(ctx) {
   ];
   const picked = slots.map(([slot, id]) => { const p = id && find(id); return p ? { ...p, slot } : null; }).filter(Boolean);
 
-  const tabs = G.vehicles.map((x) => `<button type="button" role="tab" data-vehicle="${esc(x.id)}" class="${x.id === G.active ? 'on' : ''}" aria-selected="${x.id === G.active}" title="${esc(statsTip(x.build))}"><span class="garage-tab-name">${esc(x.name)}</span><span class="garage-count" title="Выбрано деталей">${partCount(x.build)}</span></button>`).join('');
+  const manyVehicles = G.vehicles.length > 1;
+  const tabs = G.vehicles.map((x) => `<button type="button" role="tab" data-vehicle="${esc(x.id)}" class="${x.id === G.active ? 'on' : ''}" aria-selected="${x.id === G.active}" title="${esc(statsTip(x.build))}">${manyVehicles ? '<span class="tab-grip" aria-hidden="true" title="Перетащите вкладку, чтобы изменить порядок">⠿</span>' : ''}<span class="garage-tab-name">${esc(x.name)}</span><span class="garage-count" title="Выбрано деталей">${partCount(x.build)}</span></button>`).join('');
   const vehicleOptions = G.vehicles.map((x) => `<option value="${esc(x.id)}"${x.id === G.active ? ' selected' : ''}>${esc(x.name)} · ${partCount(x.build)}</option>`).join('');
   const srcLabel = [...TOTALS, ['cost', 'Стоимость']].find(([k]) => k === OPEN_SOURCE)?.[1] || '';
   const srcRows = OPEN_SOURCE ? sum.sources[OPEN_SOURCE] || [] : [];
@@ -413,4 +415,12 @@ export function bind(root, ctx) {
     root.addEventListener('keydown', root._comboKeys);
   }
   installComboClose();
+
+  enableTabReorder(root, {
+    selector: '[data-vehicle]',
+    idOf: (el) => el.dataset.vehicle,
+    onCommit: (ids) => {
+      if (reorderVehicles(ids)) commit(ctx); else ctx.rerender();
+    },
+  });
 }

@@ -143,6 +143,16 @@ table{border-collapse:collapse;width:100%}td,th{padding:.35rem .6rem;border-bott
 .char-tab-add{border:1px dashed var(--line);background:none;color:var(--mute);border-radius:6px;padding:.3rem .6rem;cursor:pointer;font:inherit;line-height:1}
 .char-tab-add:hover{border-color:var(--acc);color:var(--acc)}
 
+/* Перестановка вкладок: ручка нужна на сенсорных экранах, чтобы не мешать прокрутке. */
+.tab-grip{display:inline-flex;align-items:center;justify-content:center;padding:0 .12rem 0 .32rem;color:var(--mute);opacity:.5;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:.9em;line-height:1}
+.tab-grip:hover{opacity:1}
+.char-tab.on .tab-grip{color:var(--accfg);opacity:.8}
+.garage-tabs button .tab-grip,.broker-sellers button .tab-grip{padding:0 .02rem 0 0;font-size:.95em}
+.broker-sellers button{display:inline-flex;align-items:center;gap:.2rem}
+.tab-dragging{opacity:.5;outline:1px dashed var(--acc);outline-offset:-1px}
+.tabs-dragging{cursor:grabbing}
+.tabs-dragging .tab-reorderable{cursor:grabbing}
+
 /* ===== Базы данных: сортировка и выдвижной лист фильтров ===== */
 .db-toolbar{align-items:flex-end}
 .db-toolbar input[type=search]{flex:1 1 18rem;max-width:28rem}

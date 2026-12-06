@@ -166,6 +166,23 @@ export function removeChar(id) {
   return { char: entry.char, wasActive, activeId: st.active };
 }
 
+// Новый порядок вкладок: известные ID идут в переданном порядке, остальные —
+// следом. Активная карточка при перестановке не меняется.
+export function reorderChars(ids) {
+  const st = readChars();
+  const byId = new Map(st.list.map((e) => [e.id, e]));
+  const list = [];
+  for (const id of Array.isArray(ids) ? ids : []) {
+    const entry = byId.get(id);
+    if (entry) { list.push(entry); byId.delete(id); }
+  }
+  for (const entry of st.list) if (byId.has(entry.id)) list.push(entry);
+  if (!list.length) return null;
+  st.list = list;
+  saveChars(st);
+  return st;
+}
+
 export function downloadJson(payload, filename) {
   if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') return;
   const a = document.createElement('a');

@@ -6,9 +6,10 @@ import { canonId } from '../../core/ids.js';
 import { permalinkPath } from '../../core/links.js';
 import { isFavorite, toggleFavorite, favoriteKey } from '../../core/favorites.js';
 import { showToast } from '../../core/toast.js';
+import { enableTabReorder } from '../../core/tab-reorder.js';
 import {
   B, blankOffer, blankPicks, blankPricing, saveBroker, sellerNameOf,
-  readSellers, upsertSeller, isCultItem, categoryLabel, categoryRank,
+  readSellers, upsertSeller, orderedSellerNames, saveSellerOrder, isCultItem, categoryLabel, categoryRank,
   clampPct, clampQty, clampPrice, MAX_QTY, MAX_PRICE, discountFor, autoPrice, showcaseRows,
   catalogRows, totals, encodeOffer, decodeOffer, encodeOrder, decodeOrder,
   readIncomingOrder, saveIncomingOrder,
@@ -374,11 +375,11 @@ function sharePanel(ctx) {
 // ── Клиент ─────────────────────────────────────────────────────────────────
 
 function sellerTabBar() {
-  const names = Object.keys(sellers).sort((a, b) => a.localeCompare(b, 'ru'));
+  const names = orderedSellerNames(sellers);
   if (names.length < 2) return '';
   const active = incoming ? sellerNameOf(incoming.offer) : '';
   return `<div class="broker-sellers" role="tablist" aria-label="Продавцы">${names.map((name) =>
-    `<button type="button" role="tab" data-seller-tab="${esc(name)}" class="${name === active ? 'on' : ''}" aria-selected="${name === active}">${esc(name)}</button>`).join('')}</div>`;
+    `<button type="button" role="tab" data-seller-tab="${esc(name)}" class="${name === active ? 'on' : ''}" aria-selected="${name === active}"><span class="tab-grip" aria-hidden="true" title="Перетащите вкладку, чтобы изменить порядок">⠿</span>${esc(name)}</button>`).join('')}</div>`;
 }
 
 function clientSummaryChips(ctx) {
@@ -854,4 +855,13 @@ export function bind(root, ctx) {
     const url = closest('[data-broker-share-url]');
     if (url) url.select?.();
   };
+
+  enableTabReorder(root, {
+    selector: '[data-seller-tab]',
+    idOf: (el) => el.dataset.sellerTab,
+    onCommit: (ids) => {
+      saveSellerOrder(ids);
+      ctx.markSaved?.();
+    },
+  });
 }
