@@ -351,7 +351,7 @@ const EDIT_TABLES = {
     columns: ["tag", "name", "description", "cost", "category", "rarity", "iconic", "organization", "sell_price", "issue", "props"],
     types: { cost: "int", sell_price: "int", iconic: "bool", props: "jsonb" },
     choices: { category: ITEM_CATEGORIES, rarity: ITEM_RARITIES, organization: ITEM_ORGANIZATIONS },
-    insertPk: false, required: ["name"],
+    insertPk: false, required: ["name", "category"],
     defaults: { cost: 0, category: "Расходник", rarity: "Обычный", iconic: false, organization: "Общедоступно", props: {} }
   },
   cards: {
@@ -958,6 +958,7 @@ function renderEditorList() {
 }
 
 function renderEditorForm() {
+  renderEditorImport();
   const meta = editorMeta();
   const empty = document.getElementById('editor-form-empty');
   const form = document.getElementById('editor-form');
@@ -968,12 +969,14 @@ function renderEditorForm() {
   const submitText = document.getElementById('btn-editor-submit-text');
   const resetText = document.getElementById('btn-editor-reset-text');
   const deleteBtn = document.getElementById('btn-editor-delete');
+  const duplicateBtn = document.getElementById('btn-editor-duplicate');
   const isInsert = editorMode === 'insert';
   const row = isInsert ? editorNewRow(meta) : editorRows[editorSelectedIndex];
 
   submitText.textContent = isInsert ? 'Сгенерировать INSERT' : 'Сгенерировать UPDATE';
   resetText.textContent = isInsert ? 'Отмена' : 'Сбросить изменения';
   if (deleteBtn) deleteBtn.classList.toggle('hidden', isInsert);
+  if (duplicateBtn) duplicateBtn.classList.toggle('hidden', isInsert);
 
   if (!row) {
     form.classList.add('hidden');
@@ -1079,6 +1082,506 @@ function setEditorFieldValue(col, value) {
   if (!el) return;
   if (el.type === 'checkbox') el.checked = !!value;
   else el.value = value == null ? '' : value;
+}
+
+// ===== ИМПОРТ ИЗ DISCORD =====
+// Бот отдаёт карту/предмет как текст: заголовок [TAG] Название [Р] и строки
+// «Ключ: значение». Парсер заполняет те же поля, что и форма, и возвращает
+// предупреждения — их видно в панели импорта, а не в консоли.
+const IMPORT_RARITY_ABBR = { 'О': 'Обычный', 'Н': 'Необычный', 'Р': 'Редкий', 'Э': 'Эпический', 'Л': 'Легендарный' };
+const IMPORT_RARITY_WORDS = {
+  'обычный': 'Обычный', 'обычная': 'Обычный', 'обычное': 'Обычный',
+  'необычный': 'Необычный', 'необычная': 'Необычный', 'необычное': 'Необычный',
+  'редкий': 'Редкий', 'редкая': 'Редкий', 'редкое': 'Редкий',
+  'эпический': 'Эпический', 'эпическая': 'Эпический', 'эпическое': 'Эпический',
+  'легендарный': 'Легендарный', 'легендарная': 'Легендарный', 'легендарное': 'Легендарный',
+  'культовый': 'Культовый', 'культовая': 'Культовый', 'культовое': 'Культовый'
+};
+const IMPORT_ACTIVATION = {
+  'моментально': 'Мгновенно', 'мгновенно': 'Мгновенно',
+  'концентрация': 'Сосредоточение', 'сосредоточение': 'Сосредоточение'
+};
+const IMPORT_EFFECTS = {
+  'без урона': 'Без Урона',
+  'быстрый': 'Быстрый', 'быстрая': 'Быстрый', 'быстрое': 'Быстрый',
+  'пассивный': 'Пассивный', 'пассивная': 'Пассивный', 'пассивное': 'Пассивный',
+  'нелетальный': 'Нелетальный', 'нелетальная': 'Нелетальный', 'нелетальное': 'Нелетальный',
+  'статусный': 'Статусный', 'статусная': 'Статусный', 'статусное': 'Статусный',
+  'шок': 'Шок'
+};
+const IMPORT_AMPLIFY = {
+  'нет': '', 'да': 'Да', 'атк': 'АТК', 'авх': 'АВХ',
+  'каскад': 'Каскад', 'резонирование': 'Резонирование'
+};
+const IMPORT_ORG_BY_EMOJI = {
+  synapsis: 'Синопсис', atsushi: 'Ацуши', hills: 'Хиллз', hounds: 'Гончие',
+  blackmarket: 'Чёрный Рынок', 'black-market': 'Чёрный Рынок', black_market: 'Чёрный Рынок',
+  xaction: 'Икс-Экшен', 'x-action': 'Икс-Экшен', x_action: 'Икс-Экшен',
+  gra: 'ГРА', creation: 'Создание', unknown: 'Неизвестно', named: 'Именной'
+};
+const IMPORT_TAG_SCHOOL = {
+  TR: 'Трансгрессия', IN: 'Инкарнация', AV: 'Авангард', NE: 'Нейромантия', ME: 'Медикус'
+};
+const IMPORT_CARD_KEYS = {
+  'Параметры': 'params',
+  'Тип урона': 'damage_type',
+  'Дальность': 'distance',
+  'Срабатывание': 'activation',
+  'Эффекты': 'effects',
+  'Испытание': 'test',
+  'Механика': 'mechanics',
+  'Механикус': 'mechanics',
+  'Доступность': 'classes',
+  'Усиление': 'amplify',
+  'Сущность': 'essence',
+  'Сотворение': 'creation',
+  'Школа': 'school',
+  'Редкость': 'rarity',
+  'Купить': 'price_tali',
+  'Продать': 'sell',
+  'Кронос': 'kronos'
+};
+const IMPORT_TITLE_RE = /^\s*((?::[A-Za-z0-9_+-]+:)*)\s*\[([^\]]+)\]\s+(.+?)\s+\[([А-ЯЁ])\]\s*$/u;
+
+const importNormalize = (value) => String(value ?? '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
+const importStripEmoji = (value) => String(value ?? '').replace(/:[A-Za-z0-9_+-]+:/g, '').trim();
+const importNumber = (value) => {
+  const match = String(value ?? '').match(/-?\d+/);
+  return match ? Number(match[0]) : null;
+};
+const importCurrency = (value) => {
+  const text = String(value ?? '');
+  if (/:tali:/i.test(text)) return 'tali';
+  if (/:cronocredits:/i.test(text)) return 'credits';
+  return '';
+};
+const importList = (value, aliases) => {
+  const text = String(value ?? '').trim();
+  if (!text) return [];
+  return text.split(/[;,]/).map((item) => item.trim()).filter(Boolean)
+    .map((item) => {
+      const key = importNormalize(item);
+      return aliases && Object.prototype.hasOwnProperty.call(aliases, key) ? aliases[key] : item;
+    })
+    .filter((item) => item !== '');
+};
+
+function importRarity(value, abbr) {
+  let text = importStripEmoji(value);
+  const iconic = /(^|\s)к\.?$/i.test(text);
+  text = text.replace(/(^|\s)к\.?$/i, '').trim();
+  const key = importNormalize(text);
+  const rarity = IMPORT_RARITY_WORDS[key] || IMPORT_RARITY_ABBR[String(abbr || '').toUpperCase()] || text;
+  return { rarity, iconic };
+}
+
+function splitImportBlocks(text) {
+  const lines = String(text ?? '').replace(/\r\n/g, '\n').split('\n');
+  const blocks = [];
+  let current = null;
+  for (const line of lines) {
+    const match = line.match(IMPORT_TITLE_RE);
+    if (match) {
+      current = { prefix: match[1] || '', tag: match[2].trim(), name: match[3].trim(), abbr: match[4], lines: [] };
+      blocks.push(current);
+    } else if (current) {
+      current.lines.push(line);
+    }
+  }
+  return blocks;
+}
+
+// Если шапка не распознана, всё равно даём черновик: тег, название (и категория
+// у предмета) остаются пустыми — их вписывают руками, остальное разбираем по
+// строкам. Первую строку-шапку выбрасываем, чтобы она не попала в описание.
+function importDraftBlock(text) {
+  const lines = String(text ?? '').replace(/\r\n/g, '\n').split('\n');
+  while (lines.length && !lines[0].trim()) lines.shift();
+  if (lines.length && /\[[^\]]+\]/.test(lines[0]) && !lines[0].includes(':')) lines.shift();
+  return { prefix: '', tag: '', name: '', abbr: '', lines };
+}
+
+function parseDiscordCardBlock(block) {
+  const warnings = [];
+  const raw = {};
+  let lastKey = '';
+  let consumable = false;
+  let iconicMarker = false;
+
+  for (const line of block.lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (lastKey === 'mechanics' && raw[lastKey]) raw[lastKey] += '\n';
+      continue;
+    }
+    if (/^расходует(ся|мая)$/i.test(trimmed) || /^расходуемая\s*:\s*(да|true|1)$/i.test(trimmed)) {
+      consumable = true;
+      lastKey = '';
+      continue;
+    }
+    if (/^не\s+расходует(ся|мая)$/i.test(trimmed)) {
+      consumable = false;
+      lastKey = '';
+      continue;
+    }
+    if (/^культов(ая|ый|ое)$/i.test(trimmed) || /^культовая\s*:\s*(да|true|1)$/i.test(trimmed)) {
+      iconicMarker = true;
+      lastKey = '';
+      continue;
+    }
+    const match = trimmed.match(/^([^:]+):\s*(.*)$/);
+    const key = match ? IMPORT_CARD_KEYS[match[1].trim()] : '';
+    if (key) {
+      lastKey = key;
+      raw[key] = match[2].trim();
+    } else if (lastKey) {
+      raw[lastKey] = raw[lastKey] ? `${raw[lastKey]}\n${trimmed}` : trimmed;
+    } else {
+      warnings.push(`Неизвестная строка: «${trimmed}».`);
+    }
+  }
+
+  const rarity = importRarity(raw.rarity, block.abbr);
+  const tag = block.tag.toUpperCase();
+  const school = raw.school || IMPORT_TAG_SCHOOL[tag] || '';
+  const classes = importList(raw.classes);
+  const activation = importList(raw.activation, IMPORT_ACTIVATION);
+  const effects = importList(raw.effects, IMPORT_EFFECTS);
+  const amplify = importList(raw.amplify, IMPORT_AMPLIFY);
+  let priceTali = importNumber(raw.price_tali) ?? 0;
+  const priceCurrency = importCurrency(raw.price_tali);
+  if (priceCurrency === 'credits') {
+    priceTali = Math.round(priceTali / 10);
+    warnings.push('Цена была в кредитах — пересчитана в тали (/10).');
+  }
+  const sell = importNumber(raw.sell);
+  if (sell != null && sell !== Math.round(priceTali * 0.05)) {
+    warnings.push(`«Продать: ${sell}» не совпадает с 5% от цены (${Math.round(priceTali * 0.05)}).`);
+  }
+  if (!raw.rarity) {
+    warnings.push(block.abbr
+      ? `Редкость не найдена — взята из заголовка [${block.abbr}].`
+      : 'Редкость не найдена — оставлен «Обычный».');
+  }
+  if (!raw.school) {
+    warnings.push(IMPORT_TAG_SCHOOL[tag]
+      ? 'Школа не найдена — подставлена по тегу.'
+      : 'Школа не найдена — выберите вручную.');
+  }
+  if (!classes.length) warnings.push('Доступность (классы) не найдена — выберите вручную.');
+  if (!raw.creation) warnings.push('Сотворение не найдено — оставлен «Базис».');
+  if (!raw.price_tali) warnings.push('Цена не найдена — оставлен 0.');
+  if (raw.kronos == null) warnings.push('Кронос в копировании не пишется — заполните вручную.');
+
+  return {
+    kind: 'cards',
+    tag,
+    name: block.name,
+    rarity: rarity.rarity,
+    classes,
+    school,
+    essence: raw.essence || null,
+    params: raw.params || '',
+    damage_type: raw.damage_type || null,
+    distance: raw.distance || null,
+    activation,
+    effects,
+    test: raw.test || null,
+    mechanics: (raw.mechanics || '').trim(),
+    amplify,
+    consumable,
+    kronos: importNumber(raw.kronos) ?? 0,
+    price_tali: priceTali,
+    creation: raw.creation || 'Базис',
+    iconic: rarity.iconic || iconicMarker,
+    props: {},
+    warnings
+  };
+}
+
+function parseDiscordItemBlock(block, hints = {}) {
+  const warnings = [];
+  const lines = block.lines;
+  const rarityIndex = lines.findIndex((line) => /^Редкость\s*:/i.test(line.trim()));
+  const descriptionLines = (rarityIndex >= 0 ? lines.slice(0, rarityIndex) : lines).slice();
+  while (descriptionLines.length && !descriptionLines[0].trim()) descriptionLines.shift();
+  while (descriptionLines.length && !descriptionLines[descriptionLines.length - 1].trim()) descriptionLines.pop();
+  const description = descriptionLines.join('\n').replace(/\s+$/, '');
+  const tail = {};
+  for (const line of (rarityIndex >= 0 ? lines.slice(rarityIndex) : [])) {
+    const match = line.trim().match(/^([^:]+):\s*(.*)$/);
+    if (match) tail[match[1].trim()] = match[2].trim();
+  }
+  const rarity = importRarity(tail['Редкость'], block.abbr);
+  const prefixNames = (block.prefix.match(/:([A-Za-z0-9_+-]+):/g) || [])
+    .map((item) => importNormalize(item.replace(/:/g, '')));
+  const knownPrefix = prefixNames.find((item) => IMPORT_ORG_BY_EMOJI[item]);
+  const organization = knownPrefix ? IMPORT_ORG_BY_EMOJI[knownPrefix] : 'Общедоступно';
+  if (prefixNames.length && !knownPrefix) {
+    warnings.push(`Неизвестная организация в префиксе ${block.prefix} — оставлено «Общедоступно».`);
+  }
+  let cost = importNumber(tail['Купить']) ?? 0;
+  const currency = importCurrency(tail['Купить']);
+  if (currency === 'tali') {
+    cost *= 10;
+    warnings.push('Цена была в тали — пересчитана в кредиты (×10).');
+  }
+  const sell = importNumber(tail['Продать']);
+  let sellPrice = null;
+  if (sell != null && sell !== Math.round(cost * 0.05)) {
+    sellPrice = sell;
+    warnings.push(`«Продать: ${sell}» не совпадает с 5% от цены (${Math.round(cost * 0.05)}) — сохранено явно.`);
+  }
+  const category = (hints.categoryByTag && hints.categoryByTag[block.tag]) || '';
+  const ambiguous = (hints.ambiguousByTag && hints.ambiguousByTag[block.tag]) || [];
+  if (ambiguous.length > 1) {
+    warnings.push(`Тег ${block.tag} встречается в категориях: ${ambiguous.join(', ')} — проверьте категорию.`);
+  }
+  if (!category) {
+    warnings.push(block.tag
+      ? `Категория для тега ${block.tag} не найдена — выберите вручную.`
+      : 'Категория не найдена — выберите вручную.');
+  }
+  if (!tail['Редкость']) {
+    warnings.push(block.abbr
+      ? `Редкость не найдена — взята из заголовка [${block.abbr}].`
+      : 'Редкость не найдена — оставлен «Обычный».');
+  }
+  if (!tail['Купить']) warnings.push('Цена не найдена — оставлен 0.');
+
+  return {
+    kind: 'items',
+    tag: block.tag,
+    name: block.name,
+    description,
+    cost,
+    category,
+    rarity: rarity.rarity,
+    iconic: rarity.iconic || rarity.rarity === 'Культовый',
+    organization,
+    sell_price: sellPrice,
+    issue: null,
+    props: {},
+    warnings
+  };
+}
+
+function parseDiscordCards(text) {
+  return splitImportBlocks(text).map(parseDiscordCardBlock);
+}
+
+function parseDiscordItems(text, hints = {}) {
+  return splitImportBlocks(text).map((block) => parseDiscordItemBlock(block, hints));
+}
+
+// Черновик, когда шапку не удалось разобрать: тег, название (и категория
+// у предмета) пустые, остальные строки разбираются как обычно.
+function draftDiscordImport(text, kind, hints = {}) {
+  const block = importDraftBlock(text);
+  const row = kind === 'cards'
+    ? parseDiscordCardBlock(block)
+    : parseDiscordItemBlock(block, hints);
+  row.tag = '';
+  row.name = '';
+  if (kind === 'items') row.category = '';
+  row.rarity = row.rarity || 'Обычный';
+  const missing = kind === 'items' ? 'тег, название и категорию' : 'тег и название';
+  row.warnings = [`Заголовок не распознан — заполните ${missing} вручную.`, ...(row.warnings || [])];
+  return row;
+}
+
+function renderEditorImport() {
+  const panel = document.getElementById('editor-import');
+  if (!panel) return;
+  const labels = { cards: 'Карты', items: 'Предметы' };
+  const supported = editorTable === 'cards' || editorTable === 'items';
+  panel.classList.toggle('hidden', !supported);
+  if (!supported) return;
+  const title = document.getElementById('editor-import-title');
+  if (title) title.textContent = `Импорт из Discord · ${labels[editorTable]}`;
+  const textarea = document.getElementById('editor-import-text');
+  if (textarea) {
+    textarea.placeholder = editorTable === 'cards'
+      ? '[ME] Название [Л]\nПараметры: ...\n...\nРедкость: :orange_circle: Легендарный\nКупить: :tali:6480\nПродать: :tali:324'
+      : ':Synapsis:[Bs] Название [Э]\nЭффекты: ...\n\nУникальный эффект: ...\nРедкость: :purple_circle: Эпический К\nКупить: :cronocredits:0\nПродать: :cronocredits:0';
+  }
+}
+
+function editorImportSetStatus(message, isError) {
+  const el = document.getElementById('editor-import-status');
+  if (!el) return;
+  el.textContent = message || '';
+  el.classList.toggle('error', !!isError);
+}
+
+function renderEditorImportWarnings(warnings) {
+  const el = document.getElementById('editor-import-warnings');
+  if (!el) return;
+  const list = Array.isArray(warnings) ? warnings : [];
+  el.innerHTML = list.length
+    ? `<ul>${list.map((warning) => `<li>${escapeHtml(warning)}</li>`).join('')}</ul>`
+    : '';
+}
+
+function editorImportWarnings(parsed) {
+  return parsed.flatMap((item) => {
+    const prefix = String(item.name || '').trim();
+    return (item.warnings || []).map((warning) => (prefix ? `${prefix}: ${warning}` : warning));
+  });
+}
+
+function resetEditorImport() {
+  const textarea = document.getElementById('editor-import-text');
+  if (textarea) textarea.value = '';
+  renderEditorImportWarnings([]);
+  editorImportSetStatus('');
+}
+
+// Категория предмета по тегу: в снимке тег часто однозначен (Bs → Имплант),
+// но у Cn/A/S бывает несколько категорий. Тогда подставляем частую и предупреждаем.
+function itemCategoryHints() {
+  const categoryByTag = {};
+  const ambiguousByTag = {};
+  const seen = {};
+  for (const row of editorRows) {
+    if (!row || !row.tag || !row.category) continue;
+    (seen[row.tag] ||= {});
+    seen[row.tag][row.category] = (seen[row.tag][row.category] || 0) + 1;
+  }
+  for (const [tag, categories] of Object.entries(seen)) {
+    const sorted = Object.entries(categories).sort((a, b) => b[1] - a[1]);
+    categoryByTag[tag] = sorted[0][0];
+    if (sorted.length > 1) ambiguousByTag[tag] = sorted.map(([category]) => category);
+  }
+  return { categoryByTag, ambiguousByTag };
+}
+
+function parseEditorImport() {
+  const textarea = document.getElementById('editor-import-text');
+  const text = textarea ? textarea.value : '';
+  if (!text.trim()) {
+    editorImportSetStatus('Вставьте текст карты или предмета из Discord.', true);
+    return [];
+  }
+  if (editorTable === 'cards') {
+    const parsed = parseDiscordCards(text);
+    if (!parsed.length) return [draftDiscordImport(text, 'cards')];
+    return parsed;
+  }
+  if (editorTable === 'items') {
+    const parsed = parseDiscordItems(text, itemCategoryHints());
+    if (!parsed.length) return [draftDiscordImport(text, 'items', itemCategoryHints())];
+    return parsed;
+  }
+  editorImportSetStatus('Импорт доступен только для карт и предметов.', true);
+  return [];
+}
+
+function applyParsedEditorRow(row) {
+  const meta = editorMeta();
+  for (const col of editorFormColumns(meta, 'insert')) {
+    if (col === meta.pk) continue;
+    if (!(col in row)) continue;
+    const type = meta.types[col] || 'text';
+    let value = row[col];
+    if (type === 'text[]') value = Array.isArray(value) ? value.join('\n') : '';
+    else if (type === 'jsonb') value = value == null ? '' : JSON.stringify(value, null, 2);
+    else if (type === 'bool') value = !!value;
+    else if (type === 'int' || type === 'numeric') value = value == null ? '' : String(value);
+    else value = value == null ? 'NULL' : String(value);
+    setEditorFieldValue(col, value);
+  }
+}
+
+function applyEditorImportToForm() {
+  const parsed = parseEditorImport();
+  if (!parsed.length) return;
+  const first = parsed[0];
+  startEditorInsert();
+  applyParsedEditorRow(first);
+  renderEditorImportWarnings(first.warnings || []);
+  const extra = parsed.length > 1
+    ? ` Распознано ${parsed.length} записей: в форму попала первая; остальные — кнопкой «Всё в пакет».`
+    : '';
+  const head = first.name
+    ? `Распознано: «${first.name}».`
+    : `Заголовок не распознан — заполните ${first.kind === 'items' ? 'тег, название и категорию' : 'тег и название'} вручную.`;
+  editorImportSetStatus(`${head} Проверьте поля.${extra}`, false);
+}
+
+function buildParsedInsertResult(row) {
+  const meta = editorMeta();
+  const values = {};
+  const rawValues = {};
+  for (const col of editorFormColumns(meta, 'insert')) {
+    if (col === meta.pk) continue;
+    if (!(col in row)) continue;
+    const type = meta.types[col] || 'text';
+    let value = row[col];
+    if (type === 'text[]') value = Array.isArray(value) ? value : [];
+    else if (type === 'jsonb') value = value == null ? {} : value;
+    else if (type === 'bool') value = !!value;
+    else if (type === 'int' || type === 'numeric') value = value == null ? null : value;
+    if (col === 'category' && value === '') continue;
+    values[col] = value;
+    rawValues[col] = type === 'bool'
+      ? !!value
+      : value == null
+        ? (type === 'text' ? 'NULL' : '')
+        : editorDisplay(value, type);
+  }
+  return {
+    meta,
+    columns: Object.keys(values),
+    values,
+    rawValues,
+    sql: '',
+    label: row.name || 'Новая запись'
+  };
+}
+
+function addEditorImportToBatch() {
+  const parsed = parseEditorImport();
+  if (!parsed.length) return;
+  const missingName = parsed.filter((item) => !String(item.name || '').trim());
+  const missingCategory = parsed.filter((item) => item.kind === 'items' && !item.category);
+  if (missingName.length || missingCategory.length) {
+    const missing = [...new Set([...missingName, ...missingCategory])];
+    renderEditorImportWarnings(editorImportWarnings(missing));
+    const fields = [];
+    if (missingName.length) fields.push('название');
+    if (missingCategory.length) fields.push('категорию');
+    editorImportSetStatus(`Не добавлено: заполните ${fields.join(' и ')}. Разберите в форму и впишите вручную.`, true);
+    return;
+  }
+  let added = 0;
+  for (const item of parsed) {
+    const result = buildParsedInsertResult(item);
+    if (!result.columns.length) continue;
+    editorBatch.push(buildEditorInsertEntry(result));
+    added++;
+  }
+  if (!added) {
+    editorImportSetStatus('Нечего добавлять: не удалось собрать поля.', true);
+    return;
+  }
+  saveCache();
+  hideEditorSql();
+  renderEditorBatch();
+  renderEditorImportWarnings(editorImportWarnings(parsed));
+  editorImportSetStatus(`В пакет добавлено: ${added}.${editorTable === 'cards' ? ' Кронос в пакете равен 0 — откройте запись и заполните.' : ''}`, false);
+}
+
+function duplicateEditorRow() {
+  const row = editorRows[editorSelectedIndex];
+  if (!row) {
+    editorSetStatus('Сначала выберите запись.', true);
+    return;
+  }
+  const label = editorRowIdentity(row, editorMeta());
+  startEditorInsert();
+  applyParsedEditorRow(row);
+  editorSetStatus(`Копия «${label}». Измените название и редкость, затем сгенерируйте INSERT.`);
 }
 
 // Собирает изменённые поля выбранной записи: SQL-фрагменты и значения формы.
@@ -1798,6 +2301,8 @@ if (typeof globalThis !== 'undefined') {
   globalThis.InfusionSqlTest = {
     sqlQuote, sqlIdent, stableJson, editorCanonical, editorDisplay,
     sqlLiteral, editorRowIdentity, fuzzyFilter: sgFuzzy.fuzzyFilter, EDIT_TABLES,
+    splitImportBlocks, parseDiscordCards, parseDiscordItems, importRarity,
+    draftDiscordImport,
   };
 }
 
@@ -1816,6 +2321,7 @@ document.addEventListener('DOMContentLoaded', () => {
     editorPage = 1;
     editorSearch = '';
     document.getElementById('editor-search').value = '';
+    resetEditorImport();
     hideEditorSql();
     loadEditorTable();
   });
@@ -1875,6 +2381,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('btn-editor-add-batch').addEventListener('click', addEditorToBatch);
+  document.getElementById('btn-editor-duplicate').addEventListener('click', duplicateEditorRow);
+  document.getElementById('btn-editor-import-parse').addEventListener('click', applyEditorImportToForm);
+  document.getElementById('btn-editor-import-batch').addEventListener('click', addEditorImportToBatch);
+  document.getElementById('btn-editor-import-clear').addEventListener('click', resetEditorImport);
   document.getElementById('btn-editor-generate-batch').addEventListener('click', generateEditorBatchSql);
   document.getElementById('btn-editor-clear-batch').addEventListener('click', clearEditorBatch);
 

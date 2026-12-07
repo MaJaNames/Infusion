@@ -744,6 +744,55 @@ textarea {
   margin-top: 0.35rem;
 }
 
+/* Импорт из Discord */
+.editor-import {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--cyber-border);
+  border-radius: 0.5rem;
+  background-color: var(--cyber-card);
+}
+.editor-import-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+.editor-import-head strong {
+  font-size: 0.8rem;
+  color: var(--cyber-neon);
+}
+.editor-import textarea {
+  min-height: 6.5rem;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.editor-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.editor-import-actions .editor-status {
+  margin: 0;
+}
+.editor-import-warnings {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+.editor-import-warnings ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+}
+.editor-import-warnings li {
+  margin-bottom: 0.15rem;
+}
+
 .hidden {
   display: none !important;
 }

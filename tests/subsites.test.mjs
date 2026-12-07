@@ -148,6 +148,135 @@ if (sg) {
     Object.keys(sg.EDIT_TABLES).length === 15
     && ['items', 'cards', 'subclasses', 'maneuvers', 'implant_combos'].every((key) => key in sg.EDIT_TABLES)
     && Object.values(sg.EDIT_TABLES).every((meta) => !!meta.pk && Array.isArray(meta.columns)));
+
+  const discordCard = `[ME] Массовое лечение III  [Л]
+Параметры: 2 КД
+Тип урона:
+Дальность: 0-9
+Срабатывание: Концентрация
+Эффекты: Без урона
+Испытание:
+Механикус: Все дружественные цели, в пределах выбранных смежных четырех ОП дистанций, восстанавливают d100 ОЗ/ХП в начале каждого своего хода. Бросок медикуса.
+Доступность: Медикус
+Усиление: Да
+Сущность: Хроно
+
+Сотворение: Базис
+Школа: Медикус
+Редкость: :orange_circle: Легендарный
+Купить: :tali:6480
+Продать: :tali:324`;
+  const [importedCard] = sg.parseDiscordCards(discordCard);
+  check('SQLGenerator: импорт карты из Discord',
+    importedCard.tag === 'ME' && importedCard.name === 'Массовое лечение III'
+    && importedCard.rarity === 'Легендарный' && importedCard.classes.join() === 'Медикус'
+    && importedCard.activation.join() === 'Сосредоточение' && importedCard.effects.join() === 'Без Урона'
+    && importedCard.params === '2 КД' && importedCard.distance === '0-9'
+    && importedCard.damage_type === null && importedCard.test === null
+    && importedCard.essence === 'Хроно' && importedCard.creation === 'Базис'
+    && importedCard.school === 'Медикус' && importedCard.price_tali === 6480
+    && importedCard.kronos === 0 && importedCard.consumable === false);
+
+  const discordConsumable = `[TR] Амплидин [О]
+Параметры: 5 АТК d5 АТК
+Тип урона:
+Дальность: Любая
+Срабатывание: Моментально
+Эффекты:
+Механикус:
+Доступность: Трансгрессор
+Усиление: Нет
+Расходуется
+Сотворение: Модификатор
+Школа: Трансгрессия
+Редкость: Обычная
+Купить: :tali:30
+Продать: :tali:2`;
+  const [importedConsumable] = sg.parseDiscordCards(discordConsumable);
+  check('SQLGenerator: импорт расходуемой карты',
+    importedConsumable.name === 'Амплидин' && importedConsumable.rarity === 'Обычный'
+    && importedConsumable.activation.join() === 'Мгновенно'
+    && importedConsumable.effects.length === 0 && importedConsumable.amplify.length === 0
+    && importedConsumable.consumable === true && importedConsumable.price_tali === 30
+    && importedConsumable.classes.join() === 'Трансгрессор' && importedConsumable.creation === 'Модификатор');
+
+  const discordIconic = `[ME] Тест [Л]
+Дальность: 0
+Срабатывание: Мгновенно
+Эффекты: Без урона
+Доступность: Медикус
+Сущность: Хроно
+Сотворение: Базис
+Школа: Медикус
+Редкость: Легендарная К
+Купить: :tali:100
+Продать: :tali:5`;
+  const [importedIconic] = sg.parseDiscordCards(discordIconic);
+  check('SQLGenerator: культовая карта по суффиксу К',
+    importedIconic.rarity === 'Легендарный' && importedIconic.iconic === true);
+
+  const discordItem = `:Synapsis:[Bs] Кроно-Демпферный Узел [Э]
+Эффекты: Пассивный
+
+Уникальный эффект: Очищает кров от радиации и аномальных частиц. Снижает любой получаемый пассивный урон от нахождения в К-зоне на 50%. ИГНОР Увядание.
+Редкость: :purple_circle: Эпический К
+Купить: :cronocredits:0
+Продать: :cronocredits:0`;
+  const [importedItem] = sg.parseDiscordItems(discordItem, { categoryByTag: { Bs: 'Имплант' } });
+  check('SQLGenerator: импорт предмета из Discord',
+    importedItem.tag === 'Bs' && importedItem.name === 'Кроно-Демпферный Узел'
+    && importedItem.description === 'Эффекты: Пассивный\n\nУникальный эффект: Очищает кров от радиации и аномальных частиц. Снижает любой получаемый пассивный урон от нахождения в К-зоне на 50%. ИГНОР Увядание.'
+    && importedItem.rarity === 'Эпический' && importedItem.iconic === true
+    && importedItem.organization === 'Синопсис' && importedItem.cost === 0
+    && importedItem.sell_price === null && importedItem.category === 'Имплант');
+
+  const twoCards = sg.parseDiscordCards(`${discordConsumable}\n\n${discordConsumable.replace('Амплидин', 'Амплидин II')}`);
+  check('SQLGenerator: несколько карт в одной вставке',
+    twoCards.length === 2 && twoCards[1].name === 'Амплидин II');
+
+  check('SQLGenerator: категория обязательна при INSERT предмета',
+    sg.EDIT_TABLES.items.required.includes('category'));
+
+  const unknownItem = `:Nope:[Zz] Странная штука [Р]
+Описание без цены.
+Редкость: Редкий`;
+  const [importedUnknown] = sg.parseDiscordItems(unknownItem, { categoryByTag: { Bs: 'Имплант' } });
+  check('SQLGenerator: неизвестный тег предмета оставляет категорию пустой',
+    importedUnknown.category === '' && importedUnknown.rarity === 'Редкий'
+    && importedUnknown.warnings.some((warning) => warning.includes('Категория'))
+    && importedUnknown.warnings.some((warning) => warning.includes('Цена'))
+    && importedUnknown.warnings.some((warning) => warning.includes('организац')));
+
+  const looseItem = `Странная шапка [Zz]
+Эффекты: Пассивный
+
+Уникальный эффект: Что-то полезное.
+Редкость: Редкий
+Купить: :cronocredits:100
+Продать: :cronocredits:5`;
+  const itemDraft = sg.draftDiscordImport(looseItem, 'items', { categoryByTag: {} });
+  check('SQLGenerator: черновик предмета без распознанной шапки',
+    itemDraft.tag === '' && itemDraft.name === '' && itemDraft.category === ''
+    && itemDraft.rarity === 'Редкий' && itemDraft.cost === 100
+    && itemDraft.description === 'Эффекты: Пассивный\n\nУникальный эффект: Что-то полезное.'
+    && itemDraft.warnings.some((warning) => warning.includes('Заголовок не распознан')));
+
+  const looseCard = `Странная шапка [Л]
+Параметры: 1 АТК
+Дальность: 0
+Срабатывание: Мгновенно
+Доступность: Медикус
+Сотворение: Базис
+Школа: Медикус
+Редкость: Легендарная
+Купить: :tali:100
+Продать: :tali:5`;
+  const cardDraft = sg.draftDiscordImport(looseCard, 'cards');
+  check('SQLGenerator: черновик карты без распознанной шапки',
+    cardDraft.tag === '' && cardDraft.name === ''
+    && cardDraft.params === '1 АТК' && cardDraft.classes.join() === 'Медикус'
+    && cardDraft.rarity === 'Легендарный' && cardDraft.price_tali === 100
+    && cardDraft.warnings.some((warning) => warning.includes('Заголовок не распознан')));
 }
 
 /* ---------- 4. Подключение темы на страницах ---------- */
