@@ -9,4 +9,17 @@
   addEventListener('resize', update, { passive: true });
   addEventListener('orientationchange', update);
   coarse.addEventListener?.('change', update);
+
+  // Липкая шапка меняет высоту (перенос пунктов меню, safe-area на телефоне),
+  // поэтому липкую навигацию персонажа привязываем к её реальной высоте.
+  const trackHeader = () => {
+    const header = document.querySelector('header');
+    if (!header) return;
+    const apply = () => root.style.setProperty('--header-h', `${header.getBoundingClientRect().height}px`);
+    apply();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(apply).observe(header);
+    else addEventListener('resize', apply, { passive: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', trackHeader, { once: true });
+  else trackHeader();
 })();

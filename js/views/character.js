@@ -68,7 +68,7 @@ const ov = (title, path, v) => `<label class="ov${v.overridden ? ' on' : ''}"><s
   <input type="number" data-p="${path}" value="${v.overridden ? v.value : ''}" placeholder="${num(v.auto)}"></label>`;
 const ovFreePointsBonus = (title, path, v, bonusVal) => {
   return `<label class="ov${bonusVal !== 0 ? ' on' : ''}"><span>${title}</span><b class="${v.value < 0 ? 'bad' : ''}">${num(v.value)}</b>
-    <input type="number" data-p-free-bonus="${path}" value="${bonusVal !== 0 ? bonusVal : ''}" placeholder="Доп. ОХ"></label>`;
+    <input type="number" data-p-free-bonus="${path}" value="${bonusVal !== 0 ? bonusVal : ''}" placeholder="Бонус"></label>`;
 };
 const del = (kind, i) => `<button class="x" data-del="${kind}.${i}" title="Убрать">✕</button>`;
 const missing = (kind, i, id) => `<div class="line miss">Записи ${esc(id)} больше нет в базе ${del(kind, i)}</div>`;
@@ -157,8 +157,26 @@ const UI = {
     pockets: ['id', 1], equipment: ['id', 1], implants: ['id', 1],
     repository: ['id', 1], beasts: ['id', 1],
   },
+  // Поиск, фильтры и страницы для каждого списка инвентаря.
+  list: {},
 };
 let DATA_MSG = ''; // сообщение после импорта/сброса карточки
+// Подбор: отдельная панель, чтобы не загромождать карточку списками выбора.
+let PICKER = null;
+const PICKER_TITLE = {
+  pockets: 'Добавить предмет в хранилище',
+  equipment: 'Выбрать экипировку',
+  implants: 'Добавить имплант',
+  repository: 'Добавить карту',
+  beasts: 'Добавить способность Зверя',
+  skills: 'Добавить навык',
+  abilities: 'Добавить способность',
+};
+const INV_PAGE = 40;
+const PICKER_PAGE = 30;
+const blankList = () => ({ q: '', filters: {}, page: 1 });
+const listState = (kind) => (UI.list[kind] || (UI.list[kind] = blankList()));
+const activeFilters = (state) => Object.values(state.filters || {}).some(Boolean);
 
 const RARITY_RANK = new Map(RARITIES.map((r, i) => [r, i]));
 const cmpText = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'ru');
@@ -380,6 +398,508 @@ function sortBar(kind, defs) {
     <button type="button" class="sortdir" data-dir="${kind}" title="Направление: ${dir > 0 ? 'по возрастанию' : 'по убыванию'}" aria-label="Направление сортировки: ${dir > 0 ? 'по возрастанию' : 'по убыванию'}">${dir > 0 ? '↑' : '↓'}</button></div>`;
 }
 
+const uniqSorted = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'ru'));
+const filterSelect = (kind, def, state) => {
+  const value = state.filters?.[def.key] || '';
+  const pick = kind.startsWith('pick:');
+  const attr = pick ? `data-picker-filter="${kind.slice(5)}"` : `data-inv-filter="${kind}"`;
+  return `<label class="inv-filter"><span>${esc(def.label)}</span><select ${attr} data-key="${esc(def.key)}"><option value="">Все</option>${def.options.map((x) => `<option value="${esc(x)}"${String(x) === String(value) ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
+};
+
+function itemFilterDefs(items) {
+  const base = items.filter(Boolean);
+  return [
+    { key: 'rar', label: 'Редкость', options: RARITIES.filter((x) => base.some((it) => it.rarity === x)) },
+    { key: 'category', label: 'Категория', options: uniqSorted(base.map((it) => it.category)) },
+    { key: 'tag', label: 'Тег', options: uniqSorted(base.map((it) => it.tag)) },
+  ].filter((def) => def.options.length > 1);
+}
+
+function cardFilterDefs(cards) {
+  const base = cards.filter(Boolean);
+  return [
+    { key: 'rar', label: 'Редкость', options: RARITIES.filter((x) => base.some((cd) => cd.rarity === x)) },
+    { key: 'school', label: 'Школа', options: uniqSorted(base.map((cd) => cd.school)) },
+    { key: 'essence', label: 'Сущность', options: uniqSorted(base.map((cd) => cd.essence)) },
+    { key: 'creation', label: 'Сотворение', options: uniqSorted(base.map((cd) => cd.creation)) },
+    { key: 'consumable', label: 'Расходуемая', options: ['1', '0'] },
+  ].filter((def) => def.options.length > 1);
+}
+
+// Внутри одного фильтра — ИЛИ, между разными — И.
+const matchesFilters = (values, filters) => Object.entries(filters || {}).every(([key, wanted]) => {
+  if (!wanted) return true;
+  const value = values?.[key];
+  const have = Array.isArray(value) ? value.map(String) : [String(value ?? '')];
+  return have.includes(String(wanted));
+});
+
+function filterRowSearch(x, kind) {
+  if (kind === 'repository') {
+    const cd = x.cd;
+    return `${cd ? label(cd) : ''} ${cd?.description || ''} ${cd?.mechanics || ''} ${cd?.tag || ''} ${cd?.school || ''} ${cd?.essence || ''} ${(cd?.classes || []).join(' ')} ${cd?.creation || ''}`;
+  }
+  const it = x.it;
+  return `${it ? label(it) : ''} ${it?.description || ''} ${it?.tag || ''} ${it?.category || ''} ${it?.organization || ''} ${it?.rarity || ''}`;
+}
+
+function filteredList(kind, rows, defs, state) {
+  const filtered = rows.filter((x) => matchesFilters(x.f, state.filters));
+  const { rows: found, scores } = fuzzyFilter(filtered, state.q, (x) => filterRowSearch(x, kind));
+  const st = UI.sort[kind] || [];
+  const key = defs[st[0]] ? st[0] : (defs.id ? 'id' : Object.keys(defs)[0]);
+  const def = defs[key];
+  const sign = st[1] === -1 ? -1 : 1;
+  found.sort((a, b) => {
+    if (scores) {
+      const byScore = (scores.get(b) || 0) - (scores.get(a) || 0);
+      if (byScore) return byScore;
+    }
+    return (a.miss ? 1 : 0) - (b.miss ? 1 : 0) || sign * def.cmp(def.get(a), def.get(b));
+  });
+  return found;
+}
+
+function pageSlice(rows, state, size) {
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  state.page = Math.min(Math.max(1, Number(state.page) || 1), pages);
+  const start = (state.page - 1) * size;
+  return { slice: rows.slice(start, start + size), pages, from: rows.length ? start + 1 : 0, to: Math.min(start + size, rows.length) };
+}
+
+function pageButtons(attr, kind, state, pages) {
+  if (pages <= 1) return '';
+  const page = state.page;
+  const parts = [];
+  const add = (n) => parts.push(`<button type="button" ${attr}="${kind}" data-page="${n}" class="${n === page ? 'on' : ''}"${n === page ? ' aria-current="page"' : ''}>${n}</button>`);
+  const dots = () => parts.push('<span class="page-ellipsis">…</span>');
+  const near = new Set([1, pages, page - 1, page, page + 1]);
+  let last = 0;
+  for (let n = 1; n <= pages; n++) {
+    if (!near.has(n)) continue;
+    if (last && n - last > 1) dots();
+    add(n);
+    last = n;
+  }
+  return `<div class="broker-pager inv-pager">
+    <button type="button" ${attr}="${kind}" data-page="${page - 1}"${page <= 1 ? ' disabled' : ''} aria-label="Предыдущая страница">←</button>
+    ${parts.join('')}
+    <button type="button" ${attr}="${kind}" data-page="${page + 1}"${page >= pages ? ' disabled' : ''} aria-label="Следующая страница">→</button>
+  </div>`;
+}
+
+function inventorySource(kind, c, d) {
+  if (kind === 'pockets') {
+    const rows = c.pockets.map((e, i) => {
+      const it = d.itemMap.get(e.id);
+      return { e, i, it, miss: !it, f: { rar: it?.rarity, category: it?.category, tag: it?.tag } };
+    });
+    return { rows, defs: itemSortDefs(true, c), items: rows.map((x) => x.it) };
+  }
+  if (kind === 'equipment' || kind === 'implants') {
+    const ids = kind === 'equipment' ? c.equipment : c.implants;
+    const rows = ids.map((id, i) => {
+      const it = d.itemMap.get(id);
+      return { id, i, it, miss: !it, f: { rar: it?.rarity, category: it?.category, tag: it?.tag } };
+    });
+    return { rows, defs: itemSortDefs(false, c), items: rows.map((x) => x.it) };
+  }
+  if (kind === 'repository') {
+    const rows = c.repository.map((e, i) => {
+      const cd = d.cardMap.get(e.id);
+      return { e, i, cd, miss: !cd, f: { rar: cd?.rarity, school: cd?.school, essence: cd?.essence, creation: cd?.creation, consumable: cd?.consumable ? '1' : '0' } };
+    });
+    return { rows, defs: cardSortDefs(), cards: rows.map((x) => x.cd) };
+  }
+  return { rows: [], defs: {}, items: [] };
+}
+
+function inventoryFilterDefs(kind, source) {
+  if (kind === 'repository') return cardFilterDefs(source.cards || []);
+  return itemFilterDefs(source.items || []);
+}
+
+// ===== Подбор записей: отдельная панель вместо трёх контролов в каждой строке =====
+const PICK_LABEL = {
+  pockets: 'Добавить предмет',
+  equipment: 'Выбрать из хранилища',
+  implants: 'Добавить имплант',
+  repository: 'Добавить карту',
+  beasts: 'Добавить способность',
+  skills: 'Добавить навык',
+  abilities: 'Добавить способность',
+};
+const pickState = (kind) => listState(`pick:${kind}`);
+
+const itemPickEntry = (it, group, rank = 0) => ({
+  id: it.id,
+  text: label(it),
+  group,
+  rank,
+  order: it.id,
+  meta: [it.rarity, it.tag && it.tag !== '—' ? it.tag : '', it.organization !== 'Общедоступно' ? it.organization : '']
+    .filter(Boolean).join(' · '),
+  desc: it.description || '',
+  search: `${it.name || ''} ${it.description || ''} ${it.tag || ''} ${it.category || ''} ${it.organization || ''} ${it.rarity || ''}`,
+  f: { rar: it.rarity, category: it.category, tag: it.tag, organization: it.organization },
+  it,
+});
+
+function pickerEntries(kind, c, d, slot = -1) {
+  if (kind === 'skills') {
+    const chosen = new Set((c.skills || []).map((s) => s.id));
+    return d.skills.filter((s) => !chosen.has(s.id)).map((s) => {
+      const stat = d.statMap.get(s.stat);
+      return {
+        id: s.id,
+        text: s.name,
+        group: stat?.name || 'Навыки',
+        rank: 0,
+        order: s.id,
+        meta: `${stat?.name || s.stat} · tier ${s.tier}`,
+        desc: s.description || '',
+        search: `${s.name || ''} ${s.description || ''} ${stat?.name || ''}`,
+        f: { stat: stat?.name || s.stat, tier: String(s.tier) },
+        sk: s,
+      };
+    });
+  }
+  if (kind === 'pockets') return d.items.map((it) => itemPickEntry(it, it.category || 'Без категории'));
+  if (kind === 'equipment') {
+    const seen = new Set();
+    return c.pockets
+      .map((e) => d.itemMap.get(e.id))
+      .filter((it) => it && it.tag !== STORAGE_TAG)
+      .filter((it) => { if (seen.has(it.id)) return false; seen.add(it.id); return true; })
+      .map((it) => itemPickEntry(it, it.category || 'Без категории'));
+  }
+  if (kind === 'implants') {
+    return d.items.filter((it) => it.category === 'Имплант')
+      .map((it) => itemPickEntry(it, 'Импланты'));
+  }
+  if (kind === 'repository') {
+    return d.cards.map((x) => {
+      const own = c.class && x.classes.includes(c.class);
+      const general = x.classes.includes('Общие');
+      const group = own ? c.class : general ? 'Общие' : 'Другие классы';
+      return {
+        id: x.id,
+        text: x.name,
+        group,
+        rank: own ? 0 : general ? 1 : 2,
+        order: x.id,
+        meta: [x.rarity, x.school, x.essence, x.creation].filter(Boolean).join(' · '),
+        desc: x.mechanics || '',
+        search: `${x.name || ''} ${x.mechanics || ''} ${x.tag || ''} ${x.school || ''} ${x.essence || ''} ${(x.classes || []).join(' ')} ${x.creation || ''}`,
+        f: { rar: x.rarity, school: x.school, essence: x.essence, creation: x.creation, consumable: x.consumable ? '1' : '0' },
+        cd: x,
+      };
+    });
+  }
+  if (kind === 'beasts') {
+    const limits = beastSlotLimits(c, d), usage = beastUsage(c, d);
+    return beastAdderRows(c, d).map((row) => {
+      const b = d.beasts.find((x) => x.id === row.id) || {};
+      const rarity = beastRarity(b);
+      return {
+        ...row,
+        rank: row.rank ?? 0,
+        order: row.id,
+        meta: `${groupLabel(row.group)} · ${rarity}${beastFits(limits, usage, rarity) ? '' : ' · сверх лимита'}`,
+        desc: b.description || '',
+        f: { rar: rarity, group: row.group },
+        b,
+      };
+    });
+  }
+  if (kind === 'abilities') {
+    return abilityRows(d, c.class, c, slot).map((row) => {
+      const a = d.abilityMap.get(row.id) || {};
+      return {
+        ...row,
+        meta: abilityText(a),
+        desc: a.description || '',
+        f: { group: row.group, kind: a.kind || 'ability' },
+        ab: a,
+      };
+    });
+  }
+  return [];
+}
+const groupLabel = (g) => String(g || 'Без группы');
+
+function pickerFilters(kind, entries) {
+  if (kind === 'repository') return cardFilterDefs(entries.map((e) => e.cd));
+  if (kind === 'skills') {
+    return [
+      { key: 'stat', label: 'Характеристика', options: uniqSorted(entries.map((e) => e.f.stat)) },
+      { key: 'tier', label: 'Tier', options: uniqSorted(entries.map((e) => e.f.tier)) },
+    ].filter((def) => def.options.length > 1);
+  }
+  if (kind === 'beasts') {
+    return [
+      { key: 'rar', label: 'Редкость', options: BEAST_RARITIES.filter((x) => entries.some((e) => e.f.rar === x)) },
+      { key: 'group', label: 'Путь', options: uniqSorted(entries.map((e) => e.f.group)) },
+    ].filter((def) => def.options.length > 1);
+  }
+  if (kind === 'abilities') {
+    return [{ key: 'group', label: 'Раздел', options: uniqSorted(entries.map((e) => e.f.group)) }]
+      .filter((def) => def.options.length > 1);
+  }
+  return itemFilterDefs(entries.map((e) => e.it));
+}
+
+function pickerStatus(kind, id, c, d, slot = -1) {
+  if (kind === 'pockets' || kind === 'repository') {
+    const list = kind === 'pockets' ? c.pockets : c.repository;
+    const qty = (list || []).filter((e) => e.id === id).reduce((a, e) => a + (Number(e.qty) || 0), 0);
+    return { added: qty > 0, disabled: false, label: qty ? `×${num(qty)}` : '' };
+  }
+  if (kind === 'equipment') {
+    const n = (c.equipment || []).filter((x) => x === id).length;
+    return { added: n > 0, disabled: n > 0, label: n ? `надето${n > 1 ? ` ×${n}` : ''}` : '' };
+  }
+  if (kind === 'implants') {
+    const n = (c.implants || []).filter((x) => x === id).length;
+    return { added: n > 0, disabled: n > 0, label: n ? 'установлен' : '' };
+  }
+  if (kind === 'skills') {
+    const has = (c.skills || []).some((s) => s.id === id);
+    const full = (c.skills || []).length >= skillLimit(c, d);
+    return { added: has, disabled: has || full, label: has ? 'добавлен' : full ? 'лимит' : '' };
+  }
+  if (kind === 'beasts') {
+    const has = Array.isArray(c.beasts) && c.beasts.includes(id);
+    return { added: has, disabled: has, label: has ? 'взято' : '' };
+  }
+  if (kind === 'abilities') {
+    const at = (c.abilities || []).indexOf(id);
+    const has = at >= 0;
+    return { added: has, disabled: has && at !== slot, label: has ? (at === slot ? 'в этом слоте' : 'в другом слоте') : '' };
+  }
+  return { added: false, disabled: false, label: '' };
+}
+
+function pickerAdd(kind, id, c, d, slot = -1) {
+  if (kind === 'skills') {
+    if ((c.skills || []).some((s) => s.id === id)) return { ok: false, message: 'Этот навык уже добавлен' };
+    if ((c.skills || []).length >= skillLimit(c, d)) return { ok: false, message: 'Лимит навыков исчерпан' };
+    c.skills.push({ id, level: 5 });
+    return { ok: true, message: `Навык добавлен: ${d.skillMap.get(id)?.name || id}` };
+  }
+  if (kind === 'pockets' || kind === 'repository') {
+    const list = kind === 'pockets' ? c.pockets : c.repository;
+    const row = list.find((e) => e.id === id);
+    if (row) row.qty = (Number(row.qty) || 0) + 1;
+    else list.push({ id, qty: 1 });
+    const name = kind === 'pockets' ? d.itemMap.get(id)?.name : d.cardMap.get(id)?.name;
+    return { ok: true, message: `Добавлено: ${name || id}` };
+  }
+  if (kind === 'equipment') {
+    if ((c.equipment || []).includes(id)) return { ok: false, message: 'Предмет уже надет' };
+    if (!(c.pockets || []).some((e) => e.id === id && (Number(e.qty) || 0) > 0)) {
+      return { ok: false, message: 'Сначала добавьте предмет в хранилище' };
+    }
+    c.equipment.push(id);
+    return { ok: true, message: `Надето: ${d.itemMap.get(id)?.name || id}` };
+  }
+  if (kind === 'implants') {
+    if ((c.implants || []).includes(id)) return { ok: false, message: 'Имплант уже установлен' };
+    c.implants.push(id);
+    return { ok: true, message: `Имплант установлен: ${d.itemMap.get(id)?.name || id}` };
+  }
+  if (kind === 'beasts') {
+    if (!Array.isArray(c.beasts)) c.beasts = [];
+    if (c.beasts.includes(id)) return { ok: false, message: 'Способность уже взята' };
+    c.beasts.push(id);
+    return { ok: true, message: `Добавлено: ${d.beasts.find((b) => b.id === id)?.name || id}` };
+  }
+  if (kind === 'abilities') {
+    if (!Array.isArray(c.abilities)) c.abilities = Array(9).fill(null);
+    const used = c.abilities.indexOf(id);
+    if (used >= 0 && used !== slot) return { ok: false, message: 'Эта способность уже занимает другой слот' };
+    let target = slot;
+    if (!(target >= 0) || c.abilities[target]) target = c.abilities.findIndex((x) => !x);
+    if (target < 0) return { ok: false, message: 'Все девять слотов заняты' };
+    c.abilities[target] = id;
+    return { ok: true, message: `Способность добавлена: ${d.abilityMap.get(id)?.name || id}` };
+  }
+  return { ok: false, message: 'Неизвестный раздел' };
+}
+
+function pickerRenderedRow(kind, e, c, d, slot) {
+  const st = pickerStatus(kind, e.id, c, d, slot);
+  const price = kind === 'repository'
+    ? (e.cd?.price_tali ? `${num(e.cd.price_tali)} тали` : '')
+    : e.it ? money(e.it.cost) : '';
+  const note = kind === 'beasts' && e.b ? beastNote(e.b) : '';
+  return `<article class="picker-row${st.added ? ' on' : ''}" data-pick-row="${esc(e.id)}">
+    <div class="picker-main">
+      <b>${esc(e.text)}</b>
+      ${e.meta ? `<div class="meta">${esc(e.meta)}</div>` : ''}
+      ${note ? `<div class="meta">${esc(note)}</div>` : ''}
+      ${e.desc ? `<p class="desc">${esc(e.desc)}</p>` : ''}
+    </div>
+    <div class="picker-side">
+      ${price ? `<span class="price">${price}</span>` : ''}
+      ${st.label ? `<span class="chip${st.added ? ' total' : ''}">${esc(st.label)}</span>` : ''}
+      <button type="button" class="btn pick-add" data-pick-add="${kind}" data-id="${esc(e.id)}"${st.disabled ? ' disabled' : ''} title="${st.disabled ? esc(st.label || 'Недоступно') : 'Добавить'}">＋</button>
+    </div>
+  </article>`;
+}
+
+const beastNote = (b) => {
+  const line = (String(b.description || '').match(/ТРЕБ[^\n]*/i) || [''])[0];
+  return line ? line.replace(/\s+/g, ' ').trim() : '';
+};
+
+function pickerList(c, d) {
+  const kind = PICKER?.kind;
+  const slot = PICKER?.slot ?? -1;
+  const state = pickState(kind);
+  const entries = pickerEntries(kind, c, d, slot);
+  const filters = pickerFilters(kind, entries);
+  const filtered = entries.filter((e) => matchesFilters(e.f, state.filters));
+  const { rows, scores } = fuzzyFilter(filtered, state.q, (e) => e.search);
+  rows.sort((a, b) => {
+    if (scores) {
+      const byScore = (scores.get(b) || 0) - (scores.get(a) || 0);
+      if (byScore) return byScore;
+    }
+    return (a.rank ?? 0) - (b.rank ?? 0)
+      || cmpText(a.group, b.group)
+      || cmpText(a.order ?? a.text, b.order ?? b.text);
+  });
+  const page = pageSlice(rows, state, PICKER_PAGE);
+  let lastGroup = '';
+  const html = page.slice.map((e) => {
+    const head = e.group && e.group !== lastGroup
+      ? `<div class="picker-group">${esc(groupLabel(e.group))}</div>` : '';
+    lastGroup = e.group || lastGroup;
+    return head + pickerRenderedRow(kind, e, c, d, slot);
+  }).join('') || `<p class="picker-empty">${state.q || activeFilters(state)
+    ? 'Ничего не найдено. Попробуйте другой запрос или сбросьте фильтры.'
+    : 'Все доступные варианты уже добавлены.'}</p>`;
+  return { entries, filters, rows, page, html };
+}
+
+function pickerPanel(c, d) {
+  if (!PICKER) return '';
+  const kind = PICKER.kind;
+  const state = pickState(kind);
+  const list = pickerList(c, d);
+  const count = list.rows.length
+    ? `Показано ${list.page.from}–${list.page.to} из ${num(list.rows.length)}`
+    : 'Ничего не найдено';
+  return `<div class="picker-backdrop" data-picker-close></div>
+  <aside class="picker-panel" role="dialog" aria-modal="true" aria-label="${esc(PICKER_TITLE[kind] || 'Подбор')}">
+    <header class="picker-head">
+      <div><h2>${esc(PICKER_TITLE[kind] || 'Подбор')}</h2><p class="meta">Нажмите ＋, чтобы добавить запись. Панель остаётся открытой — удобно набирать несколько позиций.</p></div>
+      <button type="button" class="x picker-close" data-picker-close title="Закрыть" aria-label="Закрыть">✕</button>
+    </header>
+    <div class="picker-tools">
+      <input type="search" data-picker-q="${kind}" value="${esc(state.q)}" placeholder="Поиск по названию и описанию…" autocomplete="off" aria-label="Поиск">
+      ${list.filters.map((def) => filterSelect(`pick:${kind}`, def, state)).join('')}
+      <button type="button" class="btn" data-picker-clear>Сбросить</button>
+    </div>
+    <div class="picker-count meta" data-picker-count>${count}</div>
+    <div class="picker-body" data-picker-body>${list.html}</div>
+    <footer class="picker-footer" data-picker-pager>${pageButtons('data-picker-page', kind, state, list.page.pages)}</footer>
+  </aside>`;
+}
+
+// ===== Инвентарь: поиск, фильтры, страницы и быстрые действия =====
+const qtyInput = (kind, i, qty) => `<label>Кол-во <input type="number" min="1" max="9999" step="1" inputmode="numeric" data-p="${kind}.${i}.qty" value="${num(qty)}"></label>`;
+const qtyStepper = (kind, i, qty) => `<span class="qty-step" title="Количество">
+  <button type="button" class="qty-btn" data-qty-step="${kind}.${i}" data-step="-1" title="Убрать 1" aria-label="Убрать 1"${qty <= 1 ? ' disabled' : ''}>−</button><b>${num(qty)}</b><button type="button" class="qty-btn" data-qty-step="${kind}.${i}" data-step="1" title="Добавить 1" aria-label="Добавить 1">+</button></span>`;
+
+function inventoryRow(kind, row, c, d) {
+  const i = row.i;
+  if (kind === 'pockets') {
+    if (!row.it) return missing(kind, i, row.e.id);
+    const key = `pockets.${row.it.id}`;
+    return itemRow(row.it, `<div class="ctl">${qtyInput(kind, i, row.e.qty)}${del(kind, i)}</div>`,
+      { qty: row.e.qty, openKey: key, open: OPEN_ROWS.has(key), badge: qtyStepper(kind, i, Number(row.e.qty) || 0) });
+  }
+  if (kind === 'repository') {
+    if (!row.cd) return missing(kind, i, row.e.id);
+    const key = `repository.${row.cd.id}`;
+    return cardRow(row.cd, `<div class="ctl">${qtyInput(kind, i, row.e.qty)}${del(kind, i)}</div>`,
+      { qty: row.e.qty, openKey: key, open: OPEN_ROWS.has(key), badge: qtyStepper(kind, i, Number(row.e.qty) || 0) });
+  }
+  if (kind === 'equipment') {
+    if (!row.it) return missing(kind, i, row.id);
+    const key = `equipment.${row.it.id}`;
+    return itemRow(row.it, `<div class="ctl">${del(kind, i)}</div>`,
+      { openKey: key, open: OPEN_ROWS.has(key), badge: '<span class="chip total">надето</span>' });
+  }
+  if (kind === 'implants') {
+    if (!row.it) return missing(kind, i, row.id);
+    const key = `implants.${row.it.id}`;
+    const on = Array.isArray(c.clinicImplants) && c.clinicImplants.includes(row.id);
+    const install = RULES.clinicCost[row.it.rarity] || 0;
+    const badge = `<span class="chip">установлен</span><label class="clinic-toggle" title="Установка в клинике: +${num(install)}. В продажу не входит"><input type="checkbox" data-clinic="${esc(row.id)}"${on ? ' checked' : ''}> Клиника</label>`;
+    return itemRow(row.it, `<div class="ctl">${del(kind, i)}</div>`,
+      { badge, cost: (row.it.cost || 0) + (on ? install : 0), openKey: key, open: OPEN_ROWS.has(key) });
+  }
+  return '';
+}
+
+const INVENTORY_EMPTY = {
+  pockets: 'Хранилище пусто. Нажмите «Добавить предмет» или откройте подбор.',
+  equipment: 'Экипировка пуста. Выберите предметы из хранилища.',
+  implants: 'Импланты не выбраны. Добавьте их из справочника.',
+  repository: 'Репозиторий пуст. Добавьте первую карту.',
+};
+
+function inventoryListParts(kind, c, d) {
+  const source = inventorySource(kind, c, d);
+  const state = listState(kind);
+  const rows = filteredList(kind, source.rows, source.defs, state);
+  const page = pageSlice(rows, state, INV_PAGE);
+  const html = page.slice.map((row) => inventoryRow(kind, row, c, d)).join('')
+    || `<div class="empty">${activeFilters(state) || state.q ? 'Ничего не найдено. Сбросьте поиск или фильтры.' : INVENTORY_EMPTY[kind]}</div>`;
+  const filtering = activeFilters(state) || !!state.q;
+  const info = rows.length
+    ? `Показано ${page.from}–${page.to} из ${num(rows.length)}${filtering ? ' · поиск/фильтры включены' : ''}`
+    : filtering ? 'Ничего не найдено' : '';
+  return {
+    source,
+    filters: inventoryFilterDefs(kind, source),
+    html,
+    info,
+    pager: pageButtons('data-inv-page', kind, state, page.pages),
+  };
+}
+
+function inventoryFilterBar(kind, state, filters) {
+  return `<div class="inv-filter-row">
+    ${filters.map((def) => filterSelect(kind, def, state)).join('')}
+    <button type="button" class="chip-filter" data-inv-clear="${kind}"${activeFilters(state) ? '' : ' style="display:none"'}>Сбросить фильтры</button>
+  </div>`;
+}
+
+function inventoryToolbar(kind, state, filters, defs) {
+  return `<div class="inv-tools">
+    <div class="inv-search">
+      <input type="search" data-inv-q="${kind}" value="${esc(state.q)}" placeholder="Поиск по названию и описанию…" autocomplete="off" aria-label="Поиск в разделе">
+      <button type="button" class="x" data-inv-clear="${kind}" title="Очистить поиск" aria-label="Очистить поиск"${state.q ? '' : ' style="display:none"'}>✕</button>
+    </div>
+    <button type="button" class="btn inv-add" data-pick-open="${kind}">＋ ${esc(PICK_LABEL[kind] || 'Добавить')}</button>
+    ${sortBar(kind, defs)}
+  </div>
+  ${inventoryFilterBar(kind, state, filters)}`;
+}
+
+function inventoryBody(kind, c, d, extra = '') {
+  const parts = inventoryListParts(kind, c, d);
+  return `${inventoryToolbar(kind, listState(kind), parts.filters, parts.source.defs)}
+    <div class="inv-list-info meta" data-inv-info>${parts.info}</div>
+    ${extra}
+    <div class="list" data-inv-body>${parts.html}</div>
+    <div data-inv-pager>${parts.pager}</div>`;
+}
+
 function inventorySummary(c, d) {
   const s = { count: 0, cost: 0, sell: 0, tali: 0, cards: 0, transport: 0, capacity: RULES.pocketLimit, over: false };
   const clinic = Array.isArray(c.clinicImplants) ? c.clinicImplants : [];
@@ -492,64 +1012,29 @@ function transportPicker(c, d, tr) {
   </div>`;
 }
 
-function inventoryPanel(c, d, r, race) {
+function inventoryPanel(c, d, r, race, sumIn) {
   const tabs = inventoryTabs(c, race, d);
   const available = tabs.filter((t) => t.ok);
   if (!available.some((t) => t.id === UI.tab)) UI.tab = available[0].id;
   const active = UI.tab;
-  const sum = inventorySummary(c, d);
-  const hidden = tabs.filter((t) => !t.ok);
+  const sum = sumIn || inventorySummary(c, d);
   let body = '';
 
   if (active === 'maneuvers') {
     body = maneuversBody(c, d);
   } else if (active === 'pockets') {
-    const defs = itemSortDefs(true, c);
-    const rows = sortRows('pockets', c.pockets.map((e, i) => { const it = d.itemMap.get(e.id); return { e, i, it, miss: !it }; }), defs);
     const storageList = storageItems(c, d);
     const storage = c.storage ? storageList.find((it) => it.id === c.storage) : null;
     const storageSlot = `<div class="storage-slot">
       <label>[K] Хранилище<select data-p="storage"${storageList.length ? '' : ' disabled'}><option value="">${storageList.length ? '— не установлено —' : 'Сначала добавьте [K] в хранилище'}</option>${opts(storageList, c.storage, (it) => optLabel(it), (it) => it.id)}</select></label>
       ${storage ? `<span class="chip">Бонус: +${num(storageBonus(storage))} мест</span>` : ''}
     </div>${storage ? `<p class="desc meta storage-desc">${esc(storage.description)}</p>` : ''}`;
-    const pocketRow = ({ e, i, it }) => {
-      if (!it) return missing('pockets', i, e.id);
-      const key = `pockets.${it.id}`;
-      return itemRow(it, `<div class="ctl"><label>Кол-во <input type="number" min="1" data-p="pockets.${i}.qty" value="${e.qty}"></label>${del('pockets', i)}</div>`,
-      { qty: e.qty, openKey: key, open: OPEN_ROWS.has(key) });
-    };
-    body = `${storageSlot}<div class="inv-tools">${adder('pockets', 'Найти предмет…', c, d)}${sortBar('pockets', defs)}</div>
-      <div class="list">${rows.map(pocketRow).join('') || '<div class="empty">Хранилище пусто. Добавьте первый предмет.</div>'}</div>`;
+    body = `${storageSlot}${inventoryBody(active, c, d)}`;
   } else if (active === 'equipment' || active === 'implants') {
-    const defs = itemSortDefs(false, c);
-    const ids = active === 'equipment' ? c.equipment : c.implants;
-    const rows = sortRows(active, ids.map((id, i) => { const it = d.itemMap.get(id); return { id, i, it, miss: !it }; }), defs);
-    const idRow = ({ id, i, it }) => {
-      if (!it) return missing(active, i, id);
-      const key = `${active}.${id}`;
-      if (active === 'implants') {
-        const on = Array.isArray(c.clinicImplants) && c.clinicImplants.includes(id);
-        const install = RULES.clinicCost[it.rarity] || 0;
-        const badge = `<label class="clinic-toggle" title="Установка в клинике: +${num(install)}. В продажу не входит"><input type="checkbox" data-clinic="${esc(id)}"${on ? ' checked' : ''}> Клиника</label>`;
-        return itemRow(it, `<div class="ctl">${del(active, i)}</div>`, { badge, cost: (it.cost || 0) + (on ? install : 0), openKey: key, open: OPEN_ROWS.has(key) });
-      }
-      return itemRow(it, `<div class="ctl">${del(active, i)}</div>`, { openKey: key, open: OPEN_ROWS.has(key) });
-    };
     const trBlock = active === 'equipment' && isKochevnik(c) ? transportPicker(c, d, transportData(c, d)) : '';
-    body = `${trBlock}<div class="inv-tools">${adder(active, active === 'implants' ? 'Выбрать имплант…' : 'Выбрать из хранилища…', c, d)}${sortBar(active, defs)}</div>
-      ${slots(active === 'equipment' ? r.gearSlots : r.implantSlots)}
-      <div class="list">${rows.map(idRow).join('') || `<div class="empty">${active === 'equipment' ? 'Экипировка пуста.' : 'Импланты не выбраны.'}</div>`}</div>`;
+    body = `${trBlock}${inventoryBody(active, c, d, slots(active === 'equipment' ? r.gearSlots : r.implantSlots))}`;
   } else if (active === 'repository') {
-    const defs = cardSortDefs();
-    const rows = sortRows('repository', c.repository.map((e, i) => { const cd = d.cardMap.get(e.id); return { e, i, cd, miss: !cd }; }), defs);
-    const cardEntry = ({ e, i, cd }) => {
-      if (!cd) return missing('repository', i, e.id);
-      const key = `repository.${cd.id}`;
-      return cardRow(cd, `<div class="ctl"><label>Кол-во <input type="number" min="1" data-p="repository.${i}.qty" value="${e.qty}"></label>${del('repository', i)}</div>`,
-        { qty: e.qty, openKey: key, open: OPEN_ROWS.has(key) });
-    };
-    body = `<div class="inv-tools">${adder('repository', 'Найти карту…', c, d)}${sortBar('repository', defs)}</div>
-      <div class="list">${rows.map(cardEntry).join('') || '<div class="empty">Репозиторий пуст. Добавьте первую карту.</div>'}</div>`;
+    body = inventoryBody(active, c, d);
   } else {
     const path = beastPathOf(c, d);
     if (path && c.beastPath !== path) c.beastPath = path;
@@ -571,18 +1056,23 @@ function inventoryPanel(c, d, r, race) {
     const usedText = BEAST_RARITIES.map((x) => `${BEAST_RARITY_SHORT[x]} ${usage[x]}`).join(' · ');
     body = `<div class="beast-paths" role="tablist" aria-label="Путь зверя">${pathButtons}</div>
       <p class="meta beast-path-note">${path
-        ? `Путь: <b>${esc(path)}</b>. В меню — способности этого пути и «Общие»; способность пути берётся автоматически. Требования указаны у каждой способности, недостающие подсвечиваются.`
+        ? `Путь: <b>${esc(path)}</b>. В подборе — способности этого пути и «Общие»; способность пути берётся автоматически. Требования указаны у каждой способности, недостающие подсвечиваются.`
         : 'Выберите путь: от него зависит список способностей. «Общие» доступны всегда.'}</p>
       <div class="chips"><span class="chip">Слоты: ${slotsText}${limits.extraL ? ` (в т.ч. +${limits.extraL} Л от «${esc(BEAST_EXTRA_L_ABILITY)}»)` : ''}</span><span class="chip">Взято: ${usedText}</span><span class="chip">Взято способностей: ${chosen.size}</span><span class="chip">n для расчётов: ${chosen.size}</span></div>
       <p class="meta">Высший слот может занимать низшую редкость: Л — О/Р/Л, Р — О/Р. Корень пути тоже занимает слот.</p>
       ${overflow.length ? `<p class="bad">Превышен лимит слотов: ${overflow.join(', ')}. Можно продолжать, но набор будет сверх лимита.</p>` : ''}
-      <div class="inv-tools">${adder('beasts', path ? 'Найти способность…' : 'Сначала выберите путь', c, d, !path)}</div>
+      <div class="inv-tools"><button type="button" class="btn inv-add" data-pick-open="beasts"${path ? '' : ' disabled'} title="${path ? 'Добавить способность' : 'Сначала выберите путь'}">＋ ${esc(PICK_LABEL.beasts)}</button>
+        <span class="meta">${path ? 'Откроется подбор способностей выбранного пути и «Общих».' : 'Сначала выберите путь выше.'}</span></div>
       <div class="list" data-beast-list>${beastList(c, d)}</div>`;
   }
 
-  return `<section class="panel inventory">
+  const tabButtons = tabs.map((t) => t.ok
+    ? `<button type="button" role="tab" data-itab="${t.id}" class="${active === t.id ? 'on' : ''}" aria-selected="${active === t.id}">${esc(t.label)}${t.count ? ` <span class="tabcount">${t.count}</span>` : ''}${t.wip ? ' <span class="wip">WIP</span>' : ''}</button>`
+    : `<button type="button" class="blocked" disabled title="${esc(t.hint || 'Недоступно')}">${esc(t.label)}${t.count ? ` <span class="tabcount">${t.count}</span>` : ''}<span class="tabwhy">${esc(t.hint || '')}</span></button>`).join('');
+
+  return `<section class="panel inventory" id="char-inventory">
     <div class="inv-head"><h2>Инвентарь</h2>
-      <button type="button" class="btn" data-a="copy-inventory" title="Скопировать названия и редкости предметов и карт">Скопировать список</button>
+      <button type="button" class="btn" data-a="copy-inventory" title="Скопировать названия, редкости и количество предметов и карт">Скопировать список</button>
       <div class="chips inv-summary">
         <span class="chip${sum.over ? ' bad' : ''}" title="Занято мест в хранилище / всего мест (базовые ${RULES.pocketLimit} + бонус [K])">Позиций: ${num(sum.count)} / ${num(sum.capacity)}</span>
         <span class="chip total" title="Сумма по номиналу: хранилище, импланты, репозиторий и транспорт. 1 Тали = ${RULES.taliToCredits} кредитов">Сумма: ${num(sum.cost)}</span>
@@ -590,9 +1080,8 @@ function inventoryPanel(c, d, r, race) {
         ${sum.cards ? `<span class="chip" title="Суммарная цена карт в тали; в сумму идёт с переводом в кредиты">Карты: ${num(sum.tali)} тали</span>` : ''}
       </div>
     </div>
-    <div class="subtabs" role="tablist">${available.map((t) => `<button type="button" role="tab" data-itab="${t.id}" class="${active === t.id ? 'on' : ''}" aria-selected="${active === t.id}">${esc(t.label)}${t.count ? ` <span class="tabcount">${t.count}</span>` : ''}${t.wip ? ' <span class="wip">WIP</span>' : ''}</button>`).join('')}</div>
+    <div class="subtabs" role="tablist">${tabButtons}</div>
     <select class="subtabs-select" data-itab-select="1" aria-label="Раздел инвентаря">${available.map((t) => `<option value="${t.id}"${active === t.id ? ' selected' : ''}>${esc(t.label)}${t.count ? ` (${t.count})` : ''}${t.wip ? ' — WIP' : ''}</option>`).join('')}</select>
-    ${hidden.length ? `<p class="meta inv-note">Скрыты разделы: ${hidden.map((t) => `<span title="${esc(t.hint)}">${esc(t.label)}</span>`).join(', ')}. Доступность зависит от расы и класса.</p>` : ''}
     ${body}
   </section>`;
 }
@@ -621,9 +1110,9 @@ export function inventoryText(c, d) {
     if (out.length) lines.push('', title, ...out);
   };
   group('ХРАНИЛИЩЕ', qtyOf(c.pockets), d.itemMap);
-  //group('ЭКИПИРОВКА', countOf(c.equipment), d.itemMap);
-  //group('ИМПЛАНТЫ', countOf(c.implants), d.itemMap);
-  //group('РЕПОЗИТОРИЙ', qtyOf(c.repository), d.cardMap);
+  group('ЭКИПИРОВКА', countOf(c.equipment), d.itemMap);
+  group('ИМПЛАНТЫ', countOf(c.implants), d.itemMap);
+  group('РЕПОЗИТОРИЙ', qtyOf(c.repository), d.cardMap);
   return lines.length > 1 ? lines.join('\n') : `${lines[0]}\n\nПусто.`;
 }
 
@@ -670,9 +1159,9 @@ function characterTabs() {
   </div>`;
 }
 
-// Переключатель «Карточка / Статы» живёт на уровне всей вкладки «Персонаж».
+// Переключатель «Карточка / Снаряжение» живёт на уровне всей вкладки «Персонаж».
 function pageTabs() {
-  const tabs = [['sheet', 'Карточка'], ['stats', 'Статы']];
+  const tabs = [['sheet', 'Карточка'], ['stats', 'Снаряжение']];
   return `<div class="subtabs page-tabs" role="tablist" aria-label="Разделы персонажа">${tabs.map(([id, text]) => `<button type="button" role="tab" data-page-tab="${id}" class="${UI.page === id ? 'on' : ''}" aria-selected="${UI.page === id}">${text}</button>`).join('')}</div>
   <select class="subtabs-select" data-page-select aria-label="Раздел персонажа">${tabs.map(([id, text]) => `<option value="${id}"${UI.page === id ? ' selected' : ''}>${text}</option>`).join('')}</select>`;
 }
@@ -738,7 +1227,7 @@ function statsPanel(c, d) {
   }).join('');
 
   return `<section class="panel stats-panel">
-    <div class="inv-head"><div><h2>Статы</h2>
+    <div class="inv-head"><div><h2>Снаряжение</h2>
       <p class="meta">Сумма бонусов от текущего оружия, экипировки и имплантов. Базовые характеристики персонажа, способности, мутации, способности зверя, транспорт и роботы сюда не входят.</p></div>
       <div class="chips"><span class="chip">Источников: ${num(s.sources.length)}</span>${s.conditional.length ? statsCondAllToggle(s.conditional) : '<span class="chip">Условных: 0</span>'}</div>
     </div>
@@ -775,7 +1264,7 @@ function printSheet(c, d, r, stats, race, trait) {
     <div class="print-grid">
       <div><span>Свободные очки</span><b>${num(r.freePoints.value)}</b></div>
       <div><span>Макс. ОЗ</span><b>${num(r.hpMax.value)}</b></div>
-      <div><span>Макс. Кронос</span><b>${num(r.kronosMax.value)}</b></div>
+      ${!race || race.has_kronos ? `<div><span>Макс. Кронос</span><b>${num(r.kronosMax.value)}</b></div>` : ''}
       <div><span>Навыки</span><b>${num(r.skillCount)} / ${num(r.skillLimit)}</b></div>
     </div>
     <h2>Характеристики</h2>
@@ -831,7 +1320,7 @@ function roPanel(c) {
     </div>`;
   }).join('');
   
-  return `<section class="panel ro-panel"><h2>РО — репутация организаций</h2>
+  return `<section class="panel ro-panel" id="char-ro"><h2>РО — репутация организаций</h2>
     <p class="meta">РО — целое число от ${RO_MIN} до ${RO_MAX}. На 15, 35 и 60 (и в минусах) меняется ранг от -3 до 3. Доступна только 1 ассоциация или членство на все фракции.</p>
     <div class="ro-list">${rows}</div>
   </section>`;
@@ -841,7 +1330,7 @@ function robotPanel(c, d) {
   if (c.class !== 'Техник') return '';
   const robots = R.robots.filter((r) => r.base);
   if (!robots.length) {
-    return `<section class="panel"><h2>Роботы Техника</h2><p class="meta">Роботов пока нет. Соберите их в «Утилитах» → «Мастерская техники».</p></section>`;
+    return `<section class="panel" id="char-robots"><h2>Роботы Техника</h2><p class="meta">Роботов пока нет. Соберите их в «Утилитах» → «Мастерская техники».</p></section>`;
   }
   const active = new Set(Array.isArray(c.robots) ? c.robots : []);
   const limit = bmetLimit(c.ro);
@@ -892,7 +1381,7 @@ function robotPanel(c, d) {
       ${why ? `<p class="meta">${esc(why)}</p>` : ''}
     </article>`;
   }).join('');
-  return `<section class="panel"><h2>Роботы Техника</h2>
+  return `<section class="panel" id="char-robots"><h2>Роботы Техника</h2>
     <div class="chips">${showBmet ? `<span class="chip${bmetsActive > limit ? ' bad' : ''}">БМЕТ: ${num(bmetsActive)} / ${num(limit)}</span>` : ''}<span class="chip">Надето роботов: ${num(robots.filter((r) => active.has(r.id)).length)}</span></div>
     <p class="meta">Собранные роботы можно надевать при наличии нужного импланта и всех деталей в инвентаре. АТК считается по текущему оружию. БМЕТ ограничены РО «Ацуши»; Призмы и Ядра — без отдельного лимита.</p>
     <div class="robot-list">${cards}</div>
@@ -931,8 +1420,76 @@ function skeletonPanel(c, d) {
   </section>`;
 }
 
+const CHAR_NAV = [
+  ['char-main', 'Основное'],
+  ['char-stats', 'Характеристики'],
+  ['char-abilities', 'Способности'],
+  ['char-skills', 'Навыки'],
+  ['char-inventory', 'Инвентарь'],
+  ['char-robots', 'Роботы'],
+  ['char-ro', 'РО'],
+  ['char-notes', 'Заметки'],
+  ['char-data', 'Данные'],
+];
+
+function charNav(hasRobots) {
+  return `<nav class="char-nav" aria-label="Разделы карточки">${CHAR_NAV
+    .filter(([id]) => id !== 'char-robots' || hasRobots)
+    .map(([id, text]) => `<button type="button" data-jump="${id}">${esc(text)}</button>`).join('')}</nav>`;
+}
+
+function characterSummary(c, d, r, race, sum) {
+  const hasKronos = !race || race.has_kronos;
+  const chips = [
+    `<span class="chip">Ранг ${num(r.rankLevel)}</span>`,
+    `<span class="chip">${esc(race?.name || 'Раса не выбрана')}</span>`,
+    `<span class="chip">${esc(c.class || 'Класс не выбран')}</span>`,
+    `<span class="chip total" title="Максимальное здоровье с учётом ручных перекрытий">ОЗ ${num(r.hpMax.value)}</span>`,
+    hasKronos ? `<span class="chip" title="Максимум Кроноса по рангу">Кронос ${num(r.kronosMax.value)}</span>` : '',
+    `<span class="chip${r.freePoints.value < 0 ? ' bad' : ''}" title="Свободные очки: 56 + бонус − сумма характеристик">Очки ${num(r.freePoints.value)}</span>`,
+    `<span class="chip${r.skillsOverLimit ? ' bad' : ''}">Навыки ${num(r.skillCount)} / ${num(r.skillLimit)}</span>`,
+    `<span class="chip">Щепки ${num(r.shardsTotal)}</span>`,
+    `<span class="chip${sum.over ? ' bad' : ''}" title="Занятые и доступные места в хранилище">Инвентарь ${num(sum.count)} / ${num(sum.capacity)}</span>`,
+  ].filter(Boolean);
+  return `<section class="panel char-summary">
+    <div class="char-summary-head">
+      <div><div class="char-summary-name">${esc(c.name || 'Без имени')}</div>
+        <div class="meta">${esc(c.player ? `Игрок: ${c.player}` : 'Игрок не указан')}${c.trait ? ` · ${esc(d.traitMap.get(c.trait)?.name || '')}` : ''}</div></div>
+      ${DATA_MSG ? `<span class="chip note">${esc(DATA_MSG)}</span>` : ''}
+    </div>
+    <div class="chips char-summary-chips">${chips.join('')}</div>
+  </section>`;
+}
+
+function characterIssues(c, d, r, sum) {
+  const out = [];
+  const push = (text, jump) => out.push({ text, jump });
+  if (!String(c.name || '').trim()) push('Не указано имя персонажа.', 'char-main');
+  if (r.freePoints.value < 0) push(`Перерасход очков: ${num(-r.freePoints.value)}. Уменьшите характеристики или добавьте бонус.`, 'char-stats');
+  if (r.skillsOverLimit) push(`Навыков больше лимита: ${num(r.skillCount)} / ${num(r.skillLimit)}.`, 'char-skills');
+  for (const [key, v] of Object.entries(r.statIssues)) {
+    push(`${d.statMap.get(key)?.name || key}: нужно ${num(v.need)}, есть ${num(v.have)} — не хватает для навыков.`, 'char-stats');
+  }
+  if (sum.over) push(`Хранилище переполнено: ${num(sum.count)} / ${num(sum.capacity)} позиций.`, 'char-inventory');
+  const missing = [
+    ...(c.pockets || []).filter((e) => !d.itemMap.has(e.id)).map((e) => `предмет ${e.id}`),
+    ...(c.equipment || []).filter((id) => !d.itemMap.has(id)).map((id) => `экипировка ${id}`),
+    ...(c.implants || []).filter((id) => !d.itemMap.has(id)).map((id) => `имплант ${id}`),
+    ...(c.repository || []).filter((e) => !d.cardMap.has(e.id)).map((e) => `карта ${e.id}`),
+    ...(Array.isArray(c.beasts) ? c.beasts : []).filter((id) => !(d.beasts || []).some((b) => b.id === id)).map((id) => `зверь ${id}`),
+  ];
+  if (missing.length) push(`В карточке есть записи, которых больше нет в базе: ${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ` и ещё ${missing.length - 4}` : ''}. Удалите их или обновите базу.`, 'char-inventory');
+  if (c.class === 'Соло' && !c.specialization && (d.subclasses || []).length) push('Для класса «Соло» не выбрана специализация — маневры и правила ОС недоступны.', 'char-main');
+  if (!out.length) return '';
+  return `<section class="panel char-issues" aria-label="Что проверить">
+    <h2>Что проверить</h2>
+    <ul>${out.map((x) => `<li><button type="button" class="issue-link" data-jump="${x.jump}">${esc(x.text)}</button></li>`).join('')}</ul>
+  </section>`;
+}
+
 export function render(ctx) {
   const c = ctx.char, d = ctx.data;
+  const resetNotes = [];
   if (!c.ro) c.ro = blankRO();
   else c.ro = { ...blankRO(), ...c.ro };
   if (!c.roStatus) c.roStatus = blankROStatus();
@@ -940,15 +1497,27 @@ export function render(ctx) {
   if (!Array.isArray(c.robots)) c.robots = [];
   const race = d.raceMap.get(c.race), trait = d.traitMap.get(c.trait);
   const isNovus = race?.name === 'Новуссит';
-  if (!isNovus && c.essence) c.essence = null;
+  if (!isNovus && c.essence) {
+    c.essence = null;
+    resetNotes.push(`Сущность снята: раса «${race?.name || 'не выбрана'}» её не использует.`);
+  }
   const classes = allowedClasses(c.race, d.classes);
-  if (!classes.some((x) => x.name === c.class)) c.class = classes[0]?.name || '';
+  if (!classes.some((x) => x.name === c.class)) {
+    const was = c.class;
+    c.class = classes[0]?.name || '';
+    if (was) resetNotes.push(`Класс «${was}» недоступен расе «${race?.name || 'не выбрана'}» — выбран «${c.class || 'без класса'}».`);
+  }
   const isSolo = c.class === 'Соло';
-  if (!isSolo && c.specialization) c.specialization = null;
+  if (!isSolo && c.specialization) {
+    c.specialization = null;
+    resetNotes.push('Специализация снята: она доступна только классу «Соло».');
+  }
   const mvs = availableManeuvers(c, d);
   // Транспорт доступен только Кочевнику и только пока машина есть в гараже.
+  const hadTransport = c.transport;
   if (!isKochevnik(c)) c.transport = null;
   else if (c.transport && !G.vehicles.some((v) => v.id === c.transport)) c.transport = null;
+  if (hadTransport && !c.transport) resetNotes.push('Транспорт снят: он доступен только Кочевнику и только пока машина есть в гараже.');
 
   // Суммируем все характеристики персонажа
   const statsSum = Object.values(c.stats || {}).reduce((acc, val) => acc + (Number(val) || 0), 0);
@@ -965,6 +1534,8 @@ export function render(ctx) {
     auto: 56 - statsSum,
     overridden: bonus !== 0
   };
+  const sum = inventorySummary(c, d);
+  if (resetNotes.length) showToast(resetNotes.join(' '));
 
   const stats = [...d.stats].sort((a, b) => STAT_ORDER.indexOf(a.key) - STAT_ORDER.indexOf(b.key));
   const stat = (s, index) => {
@@ -977,12 +1548,24 @@ export function render(ctx) {
   const rankText = (x) => `${x.level} · ${x.name}`;
   const full = r.skillCount >= r.skillLimit;
   const issues = Object.entries(r.statIssues);
+  const hasKronos = !race || race.has_kronos;
 
   if (UI.page === 'stats') return `${characterTabs()}${pageTabs()}${statsPanel(c, d)}`;
 
-  return `${characterTabs()}${pageTabs()}<div class="char-layout">
+  const abilityFilled = ab.map((id, i) => (id ? abilityCombo(id, i, d, c.class, c) : '')).join('');
+  const emptySlots = ab.filter((id) => !id).length;
+  const firstEmpty = ab.findIndex((id) => !id);
+  const abilityPanel = `<section class="panel" id="char-abilities"><h2>Способности и мутации</h2>
+    <div class="chips"><span class="chip${emptySlots ? '' : ' bad'}">Занято ${9 - emptySlots} / 9</span>${emptySlots ? `<span class="chip">Свободно ${emptySlots}</span>` : ''}</div>
+    ${abilityFilled || '<p class="meta">Способности не выбраны.</p>'}
+    ${firstEmpty >= 0
+      ? `<div class="ability-add-row"><button type="button" class="btn inv-add" data-pick-open="abilities" data-pick-slot="${firstEmpty}">＋ ${esc(PICK_LABEL.abilities)}</button><span class="meta">Откроется подбор; дубли и занятые слоты подсвечены.</span></div>`
+      : '<p class="meta">Все девять слотов заняты. Удалите способность, чтобы выбрать другую.</p>'}
+  </section>`;
+
+  return `${characterTabs()}${pageTabs()}${characterSummary(c, d, r, race, sum)}${charNav(c.class === 'Техник')}${characterIssues(c, d, r, sum)}<div class="char-layout">
     <div class="char-col">
-      <section class="panel"><div class="grid">
+      <section class="panel" id="char-main"><div class="grid">
         <label>Имя<input data-p="name" value="${esc(c.name)}"></label><label>Игрок<input data-p="player" value="${esc(c.player)}"></label>
         <label>Раса<select data-p="race">${opts(d.races, c.race)}</select></label>
         <label>Ранг<select data-p="rank" data-n="1">${opts(d.ranks, c.rank, rankText, (x) => x.level)}</select></label>
@@ -992,25 +1575,25 @@ export function render(ctx) {
         ${isSolo ? `<label>Специализация<select data-p="specialization"><option value="">—</option>${opts(d.subclasses, c.specialization)}</select></label>` : ''}</div>
         ${race && !race.has_kronos ? `<p class="meta">${esc(race.name)}: Кроноса нет (справочно, расчёт не блокируется).</p>` : ''}
         ${trait ? `<p class="desc meta">${esc(trait.description)}</p>` : ''}</section>
-      <section class="panel"><div class="grid">${ovFreePointsBonus('Свободные очки', 'overrides.freePointsBonus', r.freePoints, bonus)}${ov('Макс. ОЗ', 'overrides.hpMax', r.hpMax)}${ov('Макс. Кронос', 'overrides.kronosMax', r.kronosMax)}</div></section>
-      <section class="panel"><div class="inv-head"><h2>Характеристики</h2><div class="btns">
+      <section class="panel"><div class="grid">${ovFreePointsBonus('Свободные очки', 'overrides.freePointsBonus', r.freePoints, bonus)}${ov('Макс. ОЗ', 'overrides.hpMax', r.hpMax)}${hasKronos ? ov('Макс. Кронос', 'overrides.kronosMax', r.kronosMax) : ''}</div></section>
+      <section class="panel" id="char-stats"><div class="inv-head"><h2>Характеристики</h2><div class="btns">
         <button type="button" data-a="copy-stats" title="Скопировать характеристики списком для Discord">Скопировать статы</button>
         <button type="button" data-a="copy-stats-bars" title="Скопировать характеристики с полосками в код-блоке для Discord">Скопировать с полосками</button>
       </div></div><div class="grid">${stats.map((s, index) => stat(s, index)).join('')}</div></section>
-      <section class="panel"><h2>Навыки</h2>
+      <section class="panel" id="char-skills"><h2>Навыки</h2>
         <div class="chips"><span class="chip ${r.skillsOverLimit ? 'bad' : ''}">Навыки: ${r.skillCount} / ${r.skillLimit}</span><span class="chip">Щепки: ${num(r.shardsTotal)}</span><span class="chip">Лимит: 4 × ранг ${r.rankLevel}</span></div>
         ${issues.length ? `<p class="bad">Не хватает характеристик: ${issues.map(([k, v]) => `${esc(d.statMap.get(k)?.name || k)} (нужно ${v.need}, есть ${v.have})`).join('; ')}</p>` : ''}
-        ${adder('skills', full ? `Лимит навыков: ${r.skillLimit}` : 'Найти навык…', c, d, full)}
-        ${full ? `<p class="meta bad">Лимит навыков: ${r.skillLimit} (4 × ранг ${r.rankLevel}).</p>` : ''}
+        <div class="inv-tools"><button type="button" class="btn inv-add" data-pick-open="skills"${full ? ' disabled' : ''} title="${full ? `Лимит навыков: ${r.skillLimit}` : 'Добавить навык'}">＋ ${esc(PICK_LABEL.skills)}</button>
+          <span class="meta">${full ? `Лимит навыков: ${r.skillLimit} (4 × ранг ${r.rankLevel}).` : 'Подбор с поиском; уже взятые навыки не предлагаются.'}</span></div>
         ${r.skills.map((s) => skillRow(s, d)).join('') || '<p class="meta">Навыки не выбраны.</p>'}</section>
-      <section class="panel"><h2>Способности и мутации</h2>${ab.map((id, i) => abilityCombo(id, i, d, c.class, c)).join('')}</section>
+      ${abilityPanel}
       ${isSolo ? `<section class="panel"><h2>Маневры</h2>
         ${mvs.length ? `<div class="part-list">${mvs.map((m) => `<div class="line"><b>${num(m.cost)} ОС · ${esc(m.name)}</b><p class="desc">${esc(m.description)}</p></div>`).join('')}</div>`
     : '<p class="meta">Выберите специализацию. Общие маневры появятся, если взята способность «Расширение мастерства».</p>'}
         <p class="meta">Правила получения ОС — на подвкладке «Маневры».</p>
       </section>` : ''}
       ${roPanel(c)}
-      <section class="panel char-data"><h2>Данные персонажа</h2>
+      <section class="panel char-data" id="char-data"><h2>Данные персонажа</h2>
         <div class="btns"><button class="danger" data-a="reset-char">Сбросить персонажа</button>
           <button data-a="export-char">Экспорт в .json</button>
           <label class="btn">Импорт из .json<input type="file" accept=".json" data-a="import-char" hidden></label>
@@ -1024,16 +1607,54 @@ export function render(ctx) {
         <p id="char-msg" class="meta">${esc(DATA_MSG)}</p></section>
     </div>
     <div class="char-col">
-      ${inventoryPanel(c, d, r, race)}
+      ${inventoryPanel(c, d, r, race, sum)}
       ${robotPanel(c, d)}
       ${skeletonPanel(c, d)}
-      <section class="panel"><h2>Заметки</h2><textarea data-p="notes" rows="4" style="width:100%">${esc(c.notes)}</textarea></section>
+      <section class="panel" id="char-notes"><h2>Заметки</h2><textarea data-p="notes" rows="4" style="width:100%">${esc(c.notes)}</textarea></section>
     </div>
-  </div>${printSheet(c, d, r, stats, race, trait)}`;
+  </div>${pickerPanel(c, d)}${printSheet(c, d, r, stats, race, trait)}`;
+}
+
+function refreshInventory(root, ctx, kind) {
+  if (typeof root.querySelector !== 'function') return;
+  const state = listState(kind);
+  const parts = inventoryListParts(kind, ctx.char, ctx.data);
+  const body = root.querySelector('[data-inv-body]');
+  if (body) body.innerHTML = parts.html;
+  const info = root.querySelector('[data-inv-info]');
+  if (info) info.textContent = parts.info;
+  const pager = root.querySelector('[data-inv-pager]');
+  if (pager) pager.innerHTML = parts.pager;
+  // Кнопки очистки появляются без перерисовки тулбара, чтобы не терять фокус в поиске.
+  const searchClear = root.querySelector('.inv-search [data-inv-clear]');
+  if (searchClear) searchClear.style.display = state.q ? '' : 'none';
+  const filterClear = root.querySelector('.inv-filter-row [data-inv-clear]');
+  if (filterClear) filterClear.style.display = activeFilters(state) ? '' : 'none';
+}
+
+function refreshPicker(root, ctx) {
+  if (!PICKER || typeof root.querySelector !== 'function') return;
+  const list = pickerList(ctx.char, ctx.data);
+  const body = root.querySelector('[data-picker-body]');
+  if (body) body.innerHTML = list.html;
+  const count = root.querySelector('[data-picker-count]');
+  if (count) {
+    count.textContent = list.rows.length
+      ? `Показано ${list.page.from}–${list.page.to} из ${num(list.rows.length)}`
+      : 'Ничего не найдено';
+  }
+  const pager = root.querySelector('[data-picker-pager]');
+  if (pager) pager.innerHTML = pageButtons('data-picker-page', PICKER.kind, pickState(PICKER.kind), list.page.pages);
+}
+
+function setPickerChrome(open) {
+  if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('drawer-open', open);
 }
 
 export function bind(root, ctx) {
   const c = ctx.char, d = ctx.data, done = () => { ctx.save(); ctx.rerender(); };
+  // draw() снимает drawer-open перед перерисовкой, поэтому открытый подбор возвращает блокировку фона.
+  setPickerChrome(PICKER !== null);
   if (!c.ro) c.ro = blankRO();
   if (!c.roStatus) c.roStatus = blankROStatus();
   if (!Array.isArray(c.robots)) c.robots = [];
@@ -1077,6 +1698,21 @@ export function bind(root, ctx) {
   }
 
   root.oninput = (e) => {
+    if (e.target.dataset.pickerQ !== undefined) {
+      const state = pickState(PICKER?.kind || '');
+      state.q = e.target.value;
+      state.page = 1;
+      refreshPicker(root, ctx);
+      return;
+    }
+    if (e.target.dataset.invQ !== undefined) {
+      const kind = e.target.dataset.invQ;
+      const state = listState(kind);
+      state.q = e.target.value;
+      state.page = 1;
+      refreshInventory(root, ctx, kind);
+      return;
+    }
     const comboKind = e.target.dataset.comboSearch;
     if (comboKind) {
       const box = e.target.closest('[data-combo]');
@@ -1094,6 +1730,24 @@ export function bind(root, ctx) {
     select.innerHTML = `<option value="">${esc(hint)}</option>${rows.length ? groupOptions(rows) : '<option value="" disabled>Ничего не найдено</option>'}`;
   };
   root.onchange = (e) => {
+    if (e.target.dataset.invFilter !== undefined) {
+      const kind = e.target.dataset.invFilter;
+      const state = listState(kind);
+      if (!state.filters) state.filters = {};
+      state.filters[e.target.dataset.key] = e.target.value;
+      state.page = 1;
+      refreshInventory(root, ctx, kind);
+      return;
+    }
+    if (e.target.dataset.pickerFilter !== undefined) {
+      const kind = e.target.dataset.pickerFilter;
+      const state = pickState(kind);
+      if (!state.filters) state.filters = {};
+      state.filters[e.target.dataset.key] = e.target.value;
+      state.page = 1;
+      refreshPicker(root, ctx);
+      return;
+    }
     if (e.target.dataset.pageSelect !== undefined) {
       UI.page = e.target.value === 'stats' ? 'stats' : 'sheet';
       ctx.route?.(UI.page === 'stats' ? 'stats' : UI.tab);
@@ -1275,6 +1929,88 @@ export function bind(root, ctx) {
     }
   };
   root.onclick = (e) => {
+    const pickerClose = e.target.closest('[data-picker-close]');
+    if (pickerClose) {
+      PICKER = null;
+      setPickerChrome(false);
+      ctx.rerender();
+      return;
+    }
+    const pickerOpen = e.target.closest('[data-pick-open]');
+    if (pickerOpen) {
+      const kind = pickerOpen.dataset.pickOpen;
+      const slot = Number(pickerOpen.dataset.pickSlot ?? -1);
+      PICKER = { kind, slot };
+      Object.assign(pickState(kind), blankList());
+      setPickerChrome(true);
+      ctx.rerender();
+      return;
+    }
+    const pickerPage = e.target.closest('[data-picker-page]');
+    if (pickerPage && PICKER) {
+      e.preventDefault();
+      pickState(PICKER.kind).page = Number(pickerPage.dataset.page) || 1;
+      refreshPicker(root, ctx);
+      return;
+    }
+    if (e.target.closest('[data-picker-clear]')) {
+      if (PICKER) Object.assign(pickState(PICKER.kind), blankList());
+      ctx.rerender();
+      return;
+    }
+    const pickAdd = e.target.closest('[data-pick-add]');
+    if (pickAdd) {
+      e.preventDefault();
+      const kind = pickAdd.dataset.pickAdd, id = pickAdd.dataset.id;
+      const res = pickerAdd(kind, id, c, d, PICKER?.slot ?? -1);
+      if (!res.ok) { showToast(res.message); return; }
+      ctx.save();
+      showToast(res.message, { duration: 1800 });
+      if (kind === 'abilities') {
+        PICKER = null;
+        setPickerChrome(false);
+        ctx.rerender();
+        return;
+      }
+      refreshPicker(root, ctx);
+      return;
+    }
+    const invPage = e.target.closest('[data-inv-page]');
+    if (invPage) {
+      e.preventDefault();
+      const kind = invPage.dataset.invPage;
+      listState(kind).page = Number(invPage.dataset.page) || 1;
+      refreshInventory(root, ctx, kind);
+      return;
+    }
+    if (e.target.closest('[data-inv-clear]')) {
+      const kind = e.target.closest('[data-inv-clear]').dataset.invClear;
+      Object.assign(listState(kind), blankList());
+      ctx.rerender();
+      return;
+    }
+    const jump = e.target.closest('[data-jump]');
+    if (jump) {
+      e.preventDefault();
+      if (typeof document !== 'undefined') {
+        const target = document.getElementById(jump.dataset.jump);
+        if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
+    const qtyStep = e.target.closest('[data-qty-step]');
+    if (qtyStep) {
+      e.preventDefault();
+      e.stopPropagation();
+      const [kind, raw] = qtyStep.dataset.qtyStep.split('.');
+      const i = Number(raw);
+      const row = c[kind]?.[i];
+      if (row && typeof row === 'object') {
+        row.qty = Math.max(1, Math.min(9999, (Number(row.qty) || 1) + (Number(qtyStep.dataset.step) || 0)));
+        done();
+      }
+      return;
+    }
     // Переключение, создание и удаление вкладок персонажа.
     const charTab = e.target.closest('[data-char-tab]');
     if (charTab) {
@@ -1512,6 +2248,15 @@ export function bind(root, ctx) {
     root._comboKeys = comboKeydown;
     root.addEventListener('keydown', root._comboKeys);
   }
+  if (!root._pickerKeys) {
+    root._pickerKeys = (e) => {
+      if (e.key !== 'Escape' || !PICKER) return;
+      PICKER = null;
+      setPickerChrome(false);
+      ctx.rerender();
+    };
+    root.addEventListener('keydown', root._pickerKeys);
+  }
   // Частично отмеченные группы условий показываем неопределённой галочкой.
   if (typeof root.querySelectorAll === 'function' && c && d) {
     const cond = collectCharacterStats(c, d).conditional;
@@ -1540,7 +2285,13 @@ export function bind(root, ctx) {
 // Подссылки вида #char/beasts открывают нужную вкладку инвентаря, #char/stats — сводку статов.
 const TAB_IDS = new Set(['pockets', 'equipment', 'implants', 'repository', 'beasts', 'maneuvers']);
 export function setRoute(sub) {
-  if (sub === 'stats') { UI.page = 'stats'; return; }
+  if (sub === 'stats') {
+    UI.page = 'stats';
+    if (PICKER) { PICKER = null; setPickerChrome(false); }
+    return;
+  }
+  // Уход с вкладки (пустой подраздел) закрывает подбор, но не сбрасывает выбранную подвкладку.
+  if (!sub && PICKER) { PICKER = null; setPickerChrome(false); }
   // Пустой подраздел не сбрасывает выбор: при возврате на вкладку остаётся последняя подвкладка.
   if (TAB_IDS.has(sub)) { UI.page = 'sheet'; UI.tab = sub; }
 }

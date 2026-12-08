@@ -62,6 +62,11 @@ check('нехватка характеристики отмечена', !!r2.sta
 check('лимит навыков для ранга 2 = 8', r2.skillLimit === 8, r2.skillLimit);
 
 const ctx = { data: d, char: c, save() {}, rerender() {}, setData() {} };
+const pickRoot = { addEventListener() {}, querySelector: () => null };
+character.bind(pickRoot, ctx);
+const openPicker = (kind, slot = -1) => pickRoot.onclick({ target: { closest: (s) => s === '[data-pick-open]' ? { dataset: { pickOpen: kind, pickSlot: slot } } : null } });
+const closePicker = () => pickRoot.onclick({ target: { closest: (s) => s === '[data-picker-close]' ? { dataset: {} } : null } });
+const searchPicker = (q) => pickRoot.oninput({ target: { dataset: { pickerQ: 'x' }, value: q } });
 for (const [name, html] of [['база: предметы', databases.render(ctx)], ['персонаж', character.render(ctx)], ['утилиты', utilities.render(ctx)]]) {
   check(`${name}: нет undefined/NaN`, !/undefined|NaN|\[object/.test(html), `${Math.round(html.length / 1024)} КБ`);
 }
@@ -95,14 +100,19 @@ check('инвентарь: копирование — название, редк
   && copyTextResult.split(copyLine).length === 2 && !copyTextResult.includes('Кол-во'));
 check('инвентарь: сортировка по параметрам', invHtml.includes('data-sort="pockets"') && invHtml.includes('Количество') && invHtml.includes('Цена продажи'));
 check('инвентарь: сортировка по ID по умолчанию', invHtml.includes('<option value="id" selected>ID</option>'));
-check('инвентарь: добавление через dropdown', invHtml.includes('data-search="pockets"') && invHtml.includes('data-in="pockets"') && invHtml.includes('<optgroup') && !invHtml.includes('<datalist'));
-check('инвентарь: комбобокс с поиском внутри', invHtml.includes('data-combo="pockets"') && invHtml.includes('data-combo-search="pockets"') && invHtml.includes('class="combo-pop"') && invHtml.includes('data-combo-list="pockets"'));
+check('инвентарь: добавление через подбор', invHtml.includes('data-pick-open="pockets"') && !invHtml.includes('<datalist'));
+check('инвентарь: поиск, фильтры и сортировка внутри раздела', invHtml.includes('data-inv-q="pockets"') && invHtml.includes('data-inv-filter="pockets"') && invHtml.includes('data-inv-body'));
 const comboTexts = [...invHtml.matchAll(/data-combo-opt="[^"]*">([^<]*)<\/button>/g)].map((m) => m[1]);
 check('комбобокс: список не дублируется в HTML', comboTexts.length === 0);
 // Добавление навыков и способностей: без дублей и с нечётким поиском.
-const skillsSelect = invHtml.match(/<select data-in="skills"[\s\S]*?<\/select>/)?.[0] || '';
-check('навыки: добавленный навык не предлагается повторно', skillsSelect.includes(`value="${d.skills[3].id}"`)
-  && !skillsSelect.includes(`value="${d.skills[0].id}"`));
+openPicker('skills');
+searchPicker(d.skills[3].name);
+const skillsPick = character.render(ctx);
+check('навыки: добавленный навык не предлагается повторно', skillsPick.includes(`data-id="${d.skills[3].id}"`)
+  && !skillsPick.includes(`data-id="${d.skills[0].id}"`));
+check('навыки: подбор с поиском, фильтрами и группами', skillsPick.includes('data-picker-q="skills"')
+  && skillsPick.includes('data-pick-add="skills"') && skillsPick.includes('picker-group'));
+closePicker();
 const fuzzyList = { innerHTML: '' };
 const fuzzyBox = { querySelector: () => fuzzyList };
 const fuzzyRoot = { addEventListener() {}, querySelector: () => null };
@@ -132,10 +142,16 @@ check('хранилище: 422 шт. — одна позиция, но в сум
 const dupHtml = character.render({ ...ctx, char: { ...blankChar(), pockets: [{ id: stackItem.id, qty: 1 }, { id: stackItem.id, qty: 1 }] } });
 check('хранилище: дубликаты ID не увеличивают число позиций', dupHtml.includes('Позиций: 1 / 20'));
 check('хранилище: слот [K] берёт предметы из хранилища', invHtml.includes('Сначала добавьте [K] в хранилище') && invStorage.includes('[K] Хранилище вер. 1'));
-const pocketSelect = invHtml.match(/<select data-in="pockets"[\s\S]*?<\/select>/)?.[0] || '';
-check('хранилище: [K] добавляется через обычный список', pocketSelect.includes('[Acs]') && pocketSelect.includes('[K]') && pocketSelect.includes('Хранилище вер. 1'));
-const equipSelect = invStorage.match(/<select data-in="equipment"[\s\S]*?<\/select>/)?.[0] || '';
-check('хранилище: [K] не предлагается для экипировки', !equipSelect.includes('[K]'));
+openPicker('pockets');
+searchPicker('Хранилище вер. 1');
+const pocketPick = character.render(ctx);
+check('хранилище: [K] добавляется через подбор', pocketPick.includes('Хранилище вер. 1') && pocketPick.includes('data-pick-add="pockets"'));
+closePicker();
+const equipChar = { ...c, pockets: pocketsWithK, storage: storageItem.id };
+openPicker('equipment');
+const equipPick = character.render({ ...ctx, char: equipChar });
+check('хранилище: [K] не предлагается для экипировки', !equipPick.includes(`data-id="${storageItem.id}"`) && equipPick.includes('data-pick-add="equipment"'));
+closePicker();
 const itemCost = (id) => d.itemMap.get(id)?.cost || 0;
 const expectedSum = c.pockets.reduce((a, e) => a + itemCost(e.id) * (e.qty || 0), 0)
   + c.implants.reduce((a, id) => a + itemCost(id), 0)
@@ -799,7 +815,16 @@ const clickTab = (itab) => fakeRoot.onclick({ target: { closest: (s) => s === '[
 clickTab('implants');
 const impHtml = character.render(ctx);
 const firstImplant = d.items.find((i) => i.category === 'Имплант');
-check('импланты: ставятся из справочника без хранилища', impHtml.includes('Выбрать имплант…') && impHtml.includes('<optgroup label="Импланты">') && impHtml.includes(optLabel(firstImplant)));
+check('импланты: добавляются из справочника без хранилища', impHtml.includes('data-pick-open="implants"') && impHtml.includes('Добавить имплант'));
+openPicker('implants');
+const impPick = character.render(ctx);
+check('импланты: подбор с поиском и группой «Импланты»',
+  impPick.includes('data-picker-q="implants"') && impPick.includes('data-pick-add="implants"')
+  && impPick.includes('picker-group">Импланты'));
+searchPicker(firstImplant.name);
+const impPickSearch = character.render(ctx);
+check('импланты: поиск находит имплант из справочника', impPickSearch.includes(`data-id="${firstImplant.id}"`));
+closePicker();
 const rowImplant = d.itemMap.get(c.implants[0]);
 const rowInstall = RULES.clinicCost[rowImplant.rarity] || 0;
 check('импланты: галочка «Клиника» у конкретного импланта', impHtml.includes(`data-clinic="${rowImplant.id}"`) && impHtml.includes('> Клиника') && !impHtml.includes('data-p="clinic"'));
@@ -807,23 +832,33 @@ const impClinicHtml = character.render({ ...ctx, char: { ...c, clinicImplants: [
 check('импланты: цена строки включает установку', impClinicHtml.includes(`>${num((rowImplant.cost || 0) + rowInstall)}</span>`));
 clickTab('equipment');
 const eqHtml = character.render(ctx);
-check('экипировка: по-прежнему из хранилища', eqHtml.includes('Выбрать из хранилища…') && !eqHtml.includes('Выбрать имплант…'));
+check('экипировка: по-прежнему из хранилища', eqHtml.includes('data-pick-open="equipment"') && eqHtml.includes('Выбрать из хранилища') && !eqHtml.includes('data-pick-open="implants"'));
 clickTab('repository');
-const repHtml = character.render({ ...ctx, char: { ...blankChar(), race: '0x0001', class: 'Трансгрессор' } });
-const repSelect = repHtml.match(/<select data-in="repository"[\s\S]*?<\/select>/)?.[0] || '';
-const repGroups = [...repSelect.matchAll(/<optgroup label="([^"]+)"/g)].map((m) => m[1]);
+openPicker('repository');
+const repChar = { ...blankChar(), race: '0x0001', class: 'Трансгрессор' };
+const repGroups = [];
+for (let p = 1; p <= 12; p++) {
+  pickRoot.onclick({ preventDefault() {}, target: { closest: (s) => s === '[data-picker-page]' ? { dataset: { page: String(p) } } : null } });
+  const html = character.render({ ...ctx, char: repChar });
+  for (const m of html.matchAll(/class="picker-group">([^<]+)</g)) {
+    if (!repGroups.includes(m[1])) repGroups.push(m[1]);
+  }
+}
 check('репозиторий: выбранный класс → общие → остальные', repGroups[0] === 'Трансгрессор' && repGroups[1] === 'Общие' && repGroups[2] === 'Другие классы', repGroups.join(' → '));
+closePicker();
 clickTab('beasts');
 const beastGeneral = d.beasts.find((b) => b.group_name === 'Общие');
 const beastOther = d.beasts.find((b) => b.group_name === 'Сокрытие' && !/^Путь/.test(b.name));
 const beastChar = { ...blankChar(), race: '0x0003', class: 'Зверь', beasts: [d.beasts[0].id] };
 const beastHtml = character.render({ ...ctx, char: beastChar });
 check('звери: путь определяется по взятой способности', beastHtml.includes('data-beast-path="Хищник"') && beastHtml.includes('class="beast-path on"'));
-check('звери: способность пути в списке, общие — в меню', beastHtml.includes(`data-beast-row="${d.beasts[0].id}"`) && beastHtml.includes(beastGeneral.name));
-const beastSelect = beastHtml.match(/<select data-in="beasts"[\s\S]*?<\/select>/)?.[0] || '';
-check('звери: способности чужого пути скрыты', beastSelect.includes('value=""') && !beastSelect.includes(`value="${beastOther.id}"`));
-check('звери: выбор через adder с поиском и группами', beastHtml.includes('data-combo="beasts"') && beastHtml.includes('data-in="beasts"') && beastHtml.includes('data-search="beasts"') && beastHtml.includes('<optgroup label="Общие">'));
-check('звери: корень пути не удаляется, требования видны', !beastHtml.includes('data-del="beasts.0"') && beastHtml.includes('путь') && beastHtml.includes('нужно: Кровавая ярость'));
+check('звери: способность пути в списке, общие — в подборе', beastHtml.includes(`data-beast-row="${d.beasts[0].id}"`) && beastHtml.includes('data-pick-open="beasts"'));
+openPicker('beasts');
+const beastPick = character.render({ ...ctx, char: beastChar });
+check('звери: способности чужого пути скрыты, общие доступны', beastPick.includes('data-picker-q="beasts"') && beastPick.includes(`data-id="${beastGeneral.id}"`) && !beastPick.includes(`data-id="${beastOther.id}"`));
+check('звери: требования видны в подборе', beastPick.includes('нужно: Кровавая ярость'));
+closePicker();
+check('звери: корень пути не удаляется', !beastHtml.includes('data-del="beasts.0"') && beastHtml.includes('путь'));
 
 const bc = { ...blankChar(), race: '0x0003', class: 'Зверь', beasts: [d.beasts[0].id, beastGeneral.id], beastPath: 'Хищник' };
 const bRoot = { addEventListener() {}, querySelector: () => null };
@@ -833,10 +868,10 @@ const hideRoot = d.beasts.find((b) => b.group_name === 'Сокрытие' && /^�
 check('звери: смена пути оставляет общие и берёт корень пути', bc.beastPath === 'Сокрытие' && bc.beasts.includes(hideRoot.id) && bc.beasts.includes(beastGeneral.id) && !bc.beasts.includes(d.beasts[0].id));
 
 const bcAdd = { ...blankChar(), race: '0x0003', class: 'Зверь', beasts: [d.beasts[0].id], beastPath: 'Хищник' };
-const addRoot = { addEventListener() {}, querySelector: (s) => (s === '[data-in="beasts"]' ? { value: beastGeneral.id } : null) };
+const addRoot = { addEventListener() {}, querySelector: () => null };
 character.bind(addRoot, { ...ctx, char: bcAdd });
-addRoot.onclick({ target: { closest: (s) => s === '[data-add]' ? { dataset: { add: 'beasts' } } : null } });
-check('звери: добавление способности из меню', bcAdd.beasts.includes(beastGeneral.id), bcAdd.beasts.join(','));
+addRoot.onclick({ preventDefault() {}, target: { closest: (s) => s === '[data-pick-add]' ? { dataset: { pickAdd: 'beasts', id: beastGeneral.id } } : null } });
+check('звери: добавление способности из подбора', bcAdd.beasts.includes(beastGeneral.id), bcAdd.beasts.join(','));
 
 const bcDel = { ...blankChar(), race: '0x0003', class: 'Зверь', beasts: [d.beasts[0].id, beastGeneral.id], beastPath: 'Хищник' };
 const delRoot = { addEventListener() {}, querySelector: () => null };
