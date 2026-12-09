@@ -23,6 +23,12 @@ export function applyTheme(theme = getTheme()) {
   const root = document.documentElement;
   root.dataset.theme = dark ? 'dark' : 'light';
   root.style.colorScheme = dark ? 'dark' : 'light';
+  // Цвет адресной строки на мобильных следует за фоном выбранной темы.
+  try {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const bg = typeof getComputedStyle === 'function' ? getComputedStyle(root).getPropertyValue('--bg').trim() : '';
+    if (meta && bg) meta.setAttribute('content', bg);
+  } catch { /* без DOM или CSS мета не критична */ }
   document.dispatchEvent(new CustomEvent(EVENT, { detail: { theme, dark } }));
   return dark;
 }

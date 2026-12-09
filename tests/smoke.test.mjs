@@ -1,5 +1,5 @@
 // node tests/smoke.test.mjs — рисует все вкладки на данных data.json и проверяет расчёты персонажа.
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { indexData, optLabel, num, esc, label, RARITY_SHORT } from '../js/core/util.js';
 import { fuzzyScore } from '../js/core/fuzzy.js';
 import { probability, targetFromVer, verFromTarget } from '../js/core/probability.js';
@@ -15,6 +15,7 @@ import { permalinkPath, hashRoute, permalinkUrl } from '../js/core/links.js';
 import { canonId, legacyId, canonKey, legacyKey, padIds } from '../js/core/ids.js';
 import { collectEntries, describe, renderPage, renderLegacyRedirect, renderArchived } from '../tools/build-pages.mjs';
 import { rulesRows } from '../js/core/rules-rows.js';
+import { paletteEntries, paletteCommands, searchPalette } from '../js/core/palette.js';
 import * as databases from '../js/views/databases.js';
 import * as character from '../js/views/character.js';
 import * as utilities from '../js/views/utilities.js';
@@ -76,7 +77,9 @@ check('описание навыка раскрывается кликом', htm
 check('общая сумма щепок выведена', html2.includes('Щепки:'));
 check('деталей техники', partsOf(d).length === 164, partsOf(d).length);
 const invHtml = character.render(ctx);
-check('инвентарь: подвкладки и сводка', ['Хранилище', 'Экипировка', 'Импланты', 'Репозиторий', 'Сумма:', 'Продажа:'].every((x) => invHtml.includes(x)));
+check('инвентарь: только доступные подвкладки и сводка', ['Хранилище', 'Экипировка', 'Импланты', 'Маневры', 'Сумма:', 'Продажа:'].every((x) => invHtml.includes(x))
+  && invHtml.includes('data-itab="implants"') && invHtml.includes('data-itab="maneuvers"')
+  && !invHtml.includes('data-itab="repository"') && !invHtml.includes('data-itab="beasts"'));
 check('инвентарь: кнопка копирования списка', invHtml.includes('data-a="copy-inventory"'));
 check('характеристики: кнопки копирования статов', invHtml.includes('data-a="copy-stats"') && invHtml.includes('data-a="copy-stats-bars"'));
 const statsPlain = character.statsText(c, d);
@@ -93,11 +96,39 @@ const copyItem = d.items[0];
 const copyTextResult = character.inventoryText({
   name: 'Тест', pockets: [{ id: copyItem.id, qty: 5 }, { id: copyItem.id, qty: 2 }],
   equipment: [], implants: [], repository: [],
-}, d);
+}, d, 'pockets');
 const copyLine = `- ${label(copyItem)} [${RARITY_SHORT[copyItem.rarity] || '?'}] ×7`;
-check('инвентарь: копирование — название, редкость и количество, без дублей', copyTextResult.startsWith('ИНВЕНТАРЬ · Тест')
+check('инвентарь: копирование — название, редкость и количество, без дублей', copyTextResult.startsWith('ИНВЕНТАРЬ · Тест · ХРАНИЛИЩЕ')
   && copyTextResult.includes('ХРАНИЛИЩЕ') && copyTextResult.includes(copyLine)
   && copyTextResult.split(copyLine).length === 2 && !copyTextResult.includes('Кол-во'));
+const equipmentText = character.inventoryText({ ...c, name: 'Тест', pockets: [{ id: copyItem.id, qty: 5 }], equipment: [copyItem.id] }, d, 'equipment');
+check('инвентарь: копируется только текущая вкладка', equipmentText.startsWith('ИНВЕНТАРЬ · Тест · ЭКИПИРОВКА')
+  && equipmentText.includes('ЭКИПИРОВКА') && !equipmentText.includes('ХРАНИЛИЩЕ') && equipmentText.includes(copyLine.replace('×7', '×1')));
+const beastsText = character.inventoryText({ ...c, name: 'Тест', beasts: [d.beasts[0].id] }, d, 'beasts');
+check('инвентарь: вкладка Зверя копируется своим списком', beastsText.includes('СПОСОБНОСТИ ЗВЕРЯ') && beastsText.includes(d.beasts[0].name));
+// Единый поиск по сайту (палитра): чистые функции без DOM.
+const paletteItem = d.items[0];
+const paletteFound = searchPalette(d, paletteItem.name, c);
+check('палитра: находит предмет и ведёт на его страницу', paletteFound.some((x) => x.route === `#db/items/${encodeURIComponent(String(paletteItem.id))}`));
+const paletteTitles = paletteCommands(c, d).map((x) => x.title);
+check('палитра: недоступные команды скрыты', paletteTitles.includes('Персонаж: импланты')
+  && paletteTitles.includes('Персонаж: маневры') && !paletteTitles.includes('Персонаж: репозиторий')
+  && !paletteTitles.includes('Персонаж: способности Зверя'));
+const novusRace = d.races.find((x) => x.name === 'Новуссит');
+check('палитра: репозиторий появляется у Новуссита', !!novusRace
+  && paletteCommands({ ...c, race: novusRace.id }, d).some((x) => x.title === 'Персонаж: репозиторий'));
+check('палитра: пустой запрос показывает команды', searchPalette(d, '', c).length > 0
+  && searchPalette(d, '', c)[0].command === true);
+// PWA: манифест, иконки и theme-color.
+const pwaManifest = JSON.parse(readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+check('PWA: манифест с относительными адресами и иконками 192/512', pwaManifest.start_url === './' && pwaManifest.scope === './'
+  && pwaManifest.icons.some((x) => x.sizes === '192x192') && pwaManifest.icons.some((x) => x.sizes === '512x512')
+  && pwaManifest.icons.some((x) => x.purpose === 'maskable'));
+check('PWA: файлы иконок существуют', pwaManifest.icons.every((x) => existsSync(new URL(`../${x.src}`, import.meta.url))));
+const pwaIndex = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+check('PWA: манифест и theme-color подключены', pwaIndex.includes('rel="manifest"') && pwaIndex.includes('name="theme-color"') && pwaIndex.includes('apple-touch-icon'));
+const pwaSw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+check('PWA: service worker кэширует манифест и обновил версию', pwaSw.includes('manifest.webmanifest') && pwaSw.includes("'infusion-shell-v3'"));
 check('инвентарь: сортировка по параметрам', invHtml.includes('data-sort="pockets"') && invHtml.includes('Количество') && invHtml.includes('Цена продажи'));
 check('инвентарь: сортировка по ID по умолчанию', invHtml.includes('<option value="id" selected>ID</option>'));
 check('инвентарь: добавление через подбор', invHtml.includes('data-pick-open="pockets"') && !invHtml.includes('<datalist'));
@@ -128,7 +159,7 @@ const abilitySelect = invHtml.match(/<select class="grow ability-native"[\s\S]*?
 const abilityGroups = [...abilitySelect.matchAll(/<optgroup label="([^"]+)"/g)].map((m) => m[1]);
 check('способности: группы «Общие → класс → Мутации → другие классы»', abilityGroups.join(' → ') === 'Общие → Соло → Мутации → Другие классы', abilityGroups.join(' → '));
 check('инвентарь: мобильные подвкладки', invHtml.includes('data-itab-select'));
-check('хранилище: слот [K], база 20 и счётчик позиций', blankChar().storage === null && RULES.pocketLimit === 20 && invHtml.includes('data-p="storage"') && invHtml.includes('Позиций: 6 / 20'));
+check('хранилище: слот [K] скрыт, пока в хранилище нет [K]; база 20 и счётчик позиций', blankChar().storage === null && RULES.pocketLimit === 20 && !invHtml.includes('data-p="storage"') && invHtml.includes('Позиций: 6 / 20'));
 const storageItem = d.items.find((i) => i.tag === 'K' && /вер\. 1$/.test(i.name));
 const pocketsWithK = [...c.pockets, { id: storageItem.id, qty: 1 }];
 const invHasK = character.render({ ...ctx, char: { ...c, pockets: pocketsWithK } });
@@ -141,7 +172,7 @@ check('хранилище: 422 шт. — одна позиция, но в сум
   && stackHtml.includes(`Сумма: ${num((stackItem.cost || 0) * 422)}`));
 const dupHtml = character.render({ ...ctx, char: { ...blankChar(), pockets: [{ id: stackItem.id, qty: 1 }, { id: stackItem.id, qty: 1 }] } });
 check('хранилище: дубликаты ID не увеличивают число позиций', dupHtml.includes('Позиций: 1 / 20'));
-check('хранилище: слот [K] берёт предметы из хранилища', invHtml.includes('Сначала добавьте [K] в хранилище') && invStorage.includes('[K] Хранилище вер. 1'));
+check('хранилище: слот [K] появляется, когда предмет есть в хранилище', !invHtml.includes('data-p="storage"') && invStorage.includes('data-p="storage"') && invStorage.includes('[K] Хранилище вер. 1'));
 openPicker('pockets');
 searchPicker('Хранилище вер. 1');
 const pocketPick = character.render(ctx);
@@ -1484,6 +1515,9 @@ check('маневры: подсказка про открывающую спос
 const mvNotSolo = character.render({ ...ctx, data: soloD, char: { ...soloChar, class: 'Кочевник' } });
 check('маневры: подвкладка не для других классов', !mvNotSolo.includes('data-itab="maneuvers"')
   && !mvNotSolo.includes('Правила получения очков стиля'));
+const mvText = character.inventoryText(soloChar, soloD, 'maneuvers');
+check('маневры: копирование списка маневров', mvText.includes('МАНЕВРЫ') && mvText.includes('Рикошет') && mvText.includes('Концентрация')
+  && !mvText.includes('Максимум ОС'));
 
 // Удаление способности кнопкой: слот очищается, остальные не сдвигаются.
 const abRem = { ...blankChar(), abilities: [d.abilities[0].id, d.abilities[1].id, null, null, null, null, null, null, null] };

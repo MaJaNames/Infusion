@@ -306,8 +306,11 @@ check('структура: CSS и JS вынесены из HTML',
 const swSource = read('../sw.js');
 const pagesSource = read('../index.html');
 check('офлайн: service worker кэширует весь шелл',
-  swSource.includes("CACHE = 'infusion-shell-v2'") && swSource.includes('precacheShell()')
+  swSource.includes("CACHE = 'infusion-shell-v3'") && swSource.includes('precacheShell()')
   && swSource.includes('offline-manifest.json') && swSource.includes("request.mode === 'navigate'"));
+check('офлайн: в шелл входят манифест и иконки PWA',
+  swSource.includes('manifest.webmanifest') && swSource.includes('icon-maskable-512.png')
+  && swSource.includes('icon-192.png') && swSource.includes('icon-512.png'));
 check('офлайн: недельный таймаут и точный матчинг подсайтов',
   swSource.includes('TTL_MS = 7 * 24 * 60 * 60 * 1000') && swSource.includes('invalidateIfExpired()')
   && swSource.includes('async function matchShell') && swSource.includes('markOnline(cache)'));

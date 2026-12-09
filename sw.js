@@ -3,12 +3,13 @@
 // скрипты и снимок базы. После одного онлайн-захода сайт работает без сети.
 // Кэш считается просроченным, если не было ни одного успешного онлайн-захода
 // дольше недели: тогда он удаляется и при следующей сети скачивается заново.
-const CACHE = 'infusion-shell-v2';
+const CACHE = 'infusion-shell-v3';
 const MANIFEST = './offline-manifest.json';
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const STAMP = new URL('__lastOnline', self.registration.scope);
 const FALLBACK = [
   './', './index.html', './404.html', './css/app.css', './js/main.js', './data/data.json',
+  './manifest.webmanifest', './assets/icons/icon-192.png', './assets/icons/icon-512.png', './assets/icons/icon-maskable-512.png',
   './MobMaker/', './MobMaker/index.html',
   './SQLGenerator/', './SQLGenerator/index.html',
   './RelationshipView/', './RelationshipView/index.html',

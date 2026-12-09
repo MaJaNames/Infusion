@@ -743,7 +743,7 @@ function pickerRenderedRow(kind, e, c, d, slot) {
     <div class="picker-side">
       ${price ? `<span class="price">${price}</span>` : ''}
       ${st.label ? `<span class="chip${st.added ? ' total' : ''}">${esc(st.label)}</span>` : ''}
-      <button type="button" class="btn pick-add" data-pick-add="${kind}" data-id="${esc(e.id)}"${st.disabled ? ' disabled' : ''} title="${st.disabled ? esc(st.label || 'Недоступно') : 'Добавить'}">＋</button>
+      ${st.disabled ? '' : `<button type="button" class="btn pick-add" data-pick-add="${kind}" data-id="${esc(e.id)}" title="Добавить">＋</button>`}
     </div>
   </article>`;
 }
@@ -949,13 +949,14 @@ function inventorySummary(c, d) {
 function inventoryTabs(c, race, d) {
   // Счётчики подвкладок тоже показывают число уникальных позиций, а не сумму qty.
   const positions = (rows) => new Set(rows.filter((e) => (Number(e.qty) || 0) > 0).map((e) => e.id)).size;
+  // ok: false — раздел недоступен этому персонажу; такие вкладки не рендерятся.
   return [
     { id: 'pockets', label: 'Хранилище', ok: true, count: positions(c.pockets) },
     { id: 'equipment', label: 'Экипировка', ok: true, count: c.equipment.length + (isKochevnik(c) && c.transport ? 1 : 0) },
-    { id: 'implants', label: 'Импланты', ok: !!race?.implants_allowed, hint: 'только Поляриец и Новуссит', count: c.implants.length },
-    { id: 'maneuvers', label: 'Маневры', ok: c.class === 'Соло', hint: 'только класс Соло', count: availableManeuvers(c, d).length },
-    { id: 'repository', label: 'Репозиторий', ok: race?.name === 'Новуссит', hint: 'только Новуссит', count: positions(c.repository) },
-    { id: 'beasts', label: 'Способности Зверя', ok: race?.name === 'Хуманиец' && c.class === 'Зверь', hint: 'Хуманиец с классом Зверь', count: Array.isArray(c.beasts) ? c.beasts.length : 0 },
+    { id: 'implants', label: 'Импланты', ok: !!race?.implants_allowed, count: c.implants.length },
+    { id: 'maneuvers', label: 'Маневры', ok: c.class === 'Соло', count: availableManeuvers(c, d).length },
+    { id: 'repository', label: 'Репозиторий', ok: race?.name === 'Новуссит', count: positions(c.repository) },
+    { id: 'beasts', label: 'Способности Зверя', ok: race?.name === 'Хуманиец' && c.class === 'Зверь', count: Array.isArray(c.beasts) ? c.beasts.length : 0 },
   ];
 }
 
@@ -1014,6 +1015,8 @@ function transportPicker(c, d, tr) {
 
 function inventoryPanel(c, d, r, race, sumIn) {
   const tabs = inventoryTabs(c, race, d);
+  // Политика интерфейса: недоступные действия не показываем вовсе (без disabled-
+  // кнопок и подписей «почему нельзя»). Список вкладок — только доступные разделы.
   const available = tabs.filter((t) => t.ok);
   if (!available.some((t) => t.id === UI.tab)) UI.tab = available[0].id;
   const active = UI.tab;
@@ -1025,10 +1028,11 @@ function inventoryPanel(c, d, r, race, sumIn) {
   } else if (active === 'pockets') {
     const storageList = storageItems(c, d);
     const storage = c.storage ? storageList.find((it) => it.id === c.storage) : null;
-    const storageSlot = `<div class="storage-slot">
-      <label>[K] Хранилище<select data-p="storage"${storageList.length ? '' : ' disabled'}><option value="">${storageList.length ? '— не установлено —' : 'Сначала добавьте [K] в хранилище'}</option>${opts(storageList, c.storage, (it) => optLabel(it), (it) => it.id)}</select></label>
+    // Слот [K] показываем только когда есть что выбрать — иначе это недоступное действие.
+    const storageSlot = storageList.length ? `<div class="storage-slot">
+      <label>[K] Хранилище<select data-p="storage"><option value="">— не установлено —</option>${opts(storageList, c.storage, (it) => optLabel(it), (it) => it.id)}</select></label>
       ${storage ? `<span class="chip">Бонус: +${num(storageBonus(storage))} мест</span>` : ''}
-    </div>${storage ? `<p class="desc meta storage-desc">${esc(storage.description)}</p>` : ''}`;
+    </div>${storage ? `<p class="desc meta storage-desc">${esc(storage.description)}</p>` : ''}` : '';
     body = `${storageSlot}${inventoryBody(active, c, d)}`;
   } else if (active === 'equipment' || active === 'implants') {
     const trBlock = active === 'equipment' && isKochevnik(c) ? transportPicker(c, d, transportData(c, d)) : '';
@@ -1061,18 +1065,18 @@ function inventoryPanel(c, d, r, race, sumIn) {
       <div class="chips"><span class="chip">Слоты: ${slotsText}${limits.extraL ? ` (в т.ч. +${limits.extraL} Л от «${esc(BEAST_EXTRA_L_ABILITY)}»)` : ''}</span><span class="chip">Взято: ${usedText}</span><span class="chip">Взято способностей: ${chosen.size}</span><span class="chip">n для расчётов: ${chosen.size}</span></div>
       <p class="meta">Высший слот может занимать низшую редкость: Л — О/Р/Л, Р — О/Р. Корень пути тоже занимает слот.</p>
       ${overflow.length ? `<p class="bad">Превышен лимит слотов: ${overflow.join(', ')}. Можно продолжать, но набор будет сверх лимита.</p>` : ''}
-      <div class="inv-tools"><button type="button" class="btn inv-add" data-pick-open="beasts"${path ? '' : ' disabled'} title="${path ? 'Добавить способность' : 'Сначала выберите путь'}">＋ ${esc(PICK_LABEL.beasts)}</button>
-        <span class="meta">${path ? 'Откроется подбор способностей выбранного пути и «Общих».' : 'Сначала выберите путь выше.'}</span></div>
+      <div class="inv-tools"><button type="button" class="btn inv-add" data-pick-open="beasts" title="Добавить способность">＋ ${esc(PICK_LABEL.beasts)}</button>
+        <span class="meta">Откроется подбор способностей выбранного пути и «Общих».</span></div>
       <div class="list" data-beast-list>${beastList(c, d)}</div>`;
   }
 
-  const tabButtons = tabs.map((t) => t.ok
-    ? `<button type="button" role="tab" data-itab="${t.id}" class="${active === t.id ? 'on' : ''}" aria-selected="${active === t.id}">${esc(t.label)}${t.count ? ` <span class="tabcount">${t.count}</span>` : ''}${t.wip ? ' <span class="wip">WIP</span>' : ''}</button>`
-    : `<button type="button" class="blocked" disabled title="${esc(t.hint || 'Недоступно')}">${esc(t.label)}${t.count ? ` <span class="tabcount">${t.count}</span>` : ''}<span class="tabwhy">${esc(t.hint || '')}</span></button>`).join('');
+  // Только доступные подвкладки: недоступный раздел не рендерится и не объясняется.
+  const tabButtons = available.map((t) =>
+    `<button type="button" role="tab" data-itab="${t.id}" class="${active === t.id ? 'on' : ''}" aria-selected="${active === t.id}">${esc(t.label)}${t.count ? ` <span class="tabcount">${t.count}</span>` : ''}${t.wip ? ' <span class="wip">WIP</span>' : ''}</button>`).join('');
 
   return `<section class="panel inventory" id="char-inventory">
     <div class="inv-head"><h2>Инвентарь</h2>
-      <button type="button" class="btn" data-a="copy-inventory" title="Скопировать названия, редкости и количество предметов и карт">Скопировать список</button>
+      <button type="button" class="btn" data-a="copy-inventory" title="Скопировать названия, редкости и количество записей текущего раздела">Скопировать список</button>
       <div class="chips inv-summary">
         <span class="chip${sum.over ? ' bad' : ''}" title="Занято мест в хранилище / всего мест (базовые ${RULES.pocketLimit} + бонус [K])">Позиций: ${num(sum.count)} / ${num(sum.capacity)}</span>
         <span class="chip total" title="Сумма по номиналу: хранилище, импланты, репозиторий и транспорт. 1 Тали = ${RULES.taliToCredits} кредитов">Сумма: ${num(sum.cost)}</span>
@@ -1086,10 +1090,19 @@ function inventoryPanel(c, d, r, race, sumIn) {
   </section>`;
 }
 
-// Текстовый список инвентаря: название, редкость и количество; позиции уникальны.
-export function inventoryText(c, d) {
+// Текстовый список инвентаря: только текущая подвкладка, название, редкость и
+// количество; позиции уникальны. kind по умолчанию — открытая подвкладка.
+const INV_TAB_TITLE = {
+  pockets: 'ХРАНИЛИЩЕ',
+  equipment: 'ЭКИПИРОВКА',
+  implants: 'ИМПЛАНТЫ',
+  repository: 'РЕПОЗИТОРИЙ',
+  beasts: 'СПОСОБНОСТИ ЗВЕРЯ',
+  maneuvers: 'МАНЕВРЫ',
+};
+export function inventoryText(c, d, kind = UI.tab) {
   const rarity = (r) => RARITY_SHORT[r] || String(r || '?').slice(0, 1);
-  const lines = [`ИНВЕНТАРЬ · ${c.name || 'Без имени'}`];
+  const lines = [`ИНВЕНТАРЬ · ${c.name || 'Без имени'} · ${INV_TAB_TITLE[kind] || 'СПИСОК'}`];
   const qtyOf = (rows) => {
     const m = new Map();
     for (const e of rows || []) if (e?.id) m.set(e.id, (m.get(e.id) || 0) + (Number(e.qty) || 0));
@@ -1109,10 +1122,22 @@ export function inventoryText(c, d) {
     }
     if (out.length) lines.push('', title, ...out);
   };
-  group('ХРАНИЛИЩЕ', qtyOf(c.pockets), d.itemMap);
-  group('ЭКИПИРОВКА', countOf(c.equipment), d.itemMap);
-  group('ИМПЛАНТЫ', countOf(c.implants), d.itemMap);
-  group('РЕПОЗИТОРИЙ', qtyOf(c.repository), d.cardMap);
+  if (kind === 'pockets') group('ХРАНИЛИЩЕ', qtyOf(c.pockets), d.itemMap);
+  else if (kind === 'equipment') group('ЭКИПИРОВКА', countOf(c.equipment), d.itemMap);
+  else if (kind === 'implants') group('ИМПЛАНТЫ', countOf(c.implants), d.itemMap);
+  else if (kind === 'repository') group('РЕПОЗИТОРИЙ', qtyOf(c.repository), d.cardMap);
+  else if (kind === 'beasts') {
+    const out = [];
+    for (const id of c.beasts || []) {
+      const b = (d.beasts || []).find((x) => x.id === id);
+      if (b) out.push(`- ${b.name} · ${beastRarity(b)}`);
+    }
+    if (out.length) lines.push('', 'СПОСОБНОСТИ ЗВЕРЯ', ...out);
+  } else if (kind === 'maneuvers') {
+    // В список попадают доступные маневры: подкласса и общие (при открывающей способности).
+    const out = availableManeuvers(c, d).map((m) => `- ${m.name} · ${num(m.cost)} ОС`);
+    if (out.length) lines.push('', 'МАНЕВРЫ', ...out);
+  }
   return lines.length > 1 ? lines.join('\n') : `${lines[0]}\n\nПусто.`;
 }
 
@@ -1560,7 +1585,7 @@ export function render(ctx) {
     ${abilityFilled || '<p class="meta">Способности не выбраны.</p>'}
     ${firstEmpty >= 0
       ? `<div class="ability-add-row"><button type="button" class="btn inv-add" data-pick-open="abilities" data-pick-slot="${firstEmpty}">＋ ${esc(PICK_LABEL.abilities)}</button><span class="meta">Откроется подбор; дубли и занятые слоты подсвечены.</span></div>`
-      : '<p class="meta">Все девять слотов заняты. Удалите способность, чтобы выбрать другую.</p>'}
+      : ''}
   </section>`;
 
   return `${characterTabs()}${pageTabs()}${characterSummary(c, d, r, race, sum)}${charNav(c.class === 'Техник')}${characterIssues(c, d, r, sum)}<div class="char-layout">
@@ -1583,8 +1608,8 @@ export function render(ctx) {
       <section class="panel" id="char-skills"><h2>Навыки</h2>
         <div class="chips"><span class="chip ${r.skillsOverLimit ? 'bad' : ''}">Навыки: ${r.skillCount} / ${r.skillLimit}</span><span class="chip">Щепки: ${num(r.shardsTotal)}</span><span class="chip">Лимит: 4 × ранг ${r.rankLevel}</span></div>
         ${issues.length ? `<p class="bad">Не хватает характеристик: ${issues.map(([k, v]) => `${esc(d.statMap.get(k)?.name || k)} (нужно ${v.need}, есть ${v.have})`).join('; ')}</p>` : ''}
-        <div class="inv-tools"><button type="button" class="btn inv-add" data-pick-open="skills"${full ? ' disabled' : ''} title="${full ? `Лимит навыков: ${r.skillLimit}` : 'Добавить навык'}">＋ ${esc(PICK_LABEL.skills)}</button>
-          <span class="meta">${full ? `Лимит навыков: ${r.skillLimit} (4 × ранг ${r.rankLevel}).` : 'Подбор с поиском; уже взятые навыки не предлагаются.'}</span></div>
+        ${full ? '' : `<div class="inv-tools"><button type="button" class="btn inv-add" data-pick-open="skills" title="Добавить навык">＋ ${esc(PICK_LABEL.skills)}</button>
+          <span class="meta">Подбор с поиском; уже взятые навыки не предлагаются.</span></div>`}
         ${r.skills.map((s) => skillRow(s, d)).join('') || '<p class="meta">Навыки не выбраны.</p>'}</section>
       ${abilityPanel}
       ${isSolo ? `<section class="panel"><h2>Маневры</h2>
@@ -2079,8 +2104,8 @@ export function bind(root, ctx) {
       return;
     }
     if (action === 'copy-inventory') {
-      copyText(inventoryText(ctx.char, ctx.data)).then((ok) => {
-        showToast(ok ? 'Список инвентаря скопирован' : 'Не удалось скопировать список');
+      copyText(inventoryText(ctx.char, ctx.data, UI.tab)).then((ok) => {
+        showToast(ok ? `Список раздела «${INV_TAB_TITLE[UI.tab] || 'Инвентарь'}» скопирован` : 'Не удалось скопировать список');
       });
       return;
     }

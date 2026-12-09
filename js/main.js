@@ -6,6 +6,7 @@ import { helpBlock } from './core/help.js';
 import { showToast } from './core/toast.js';
 import { pruneMissing } from './core/prune.js';
 import { startRealtime, stopRealtime } from './core/realtime.js';
+import { installPalette } from './core/palette.js';
 import * as databases from './views/databases.js';
 import * as character from './views/character.js';
 import * as utilities from './views/utilities.js';
@@ -57,7 +58,7 @@ function isEditable(el) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable;
 }
 
-// Ctrl+K и «/» фокусируют поиск текущего раздела; если поля нет — открывают первый комбобокс.
+// «/» фокусирует поиск текущего раздела. Ctrl/Cmd+K открывает единую палитру (palette.js).
 function focusSearch() {
   const app = $('app');
   if (!app) return;
@@ -76,16 +77,9 @@ function focusSearch() {
 }
 
 addEventListener('keydown', (e) => {
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && String(e.key).toLowerCase() === 'k') {
-    e.preventDefault();
-    focusSearch();
-    return;
-  }
-  if (!mod && e.key === '/' && !isEditable(e.target)) {
-    e.preventDefault();
-    focusSearch();
-  }
+  if ((e.ctrlKey || e.metaKey) || e.key !== '/' || isEditable(e.target)) return;
+  e.preventDefault();
+  focusSearch();
 });
 
 // Адрес вида #util/calc: первый сегмент — раздел, второй — подраздел.
@@ -113,6 +107,17 @@ const ctx = {
   sourceChanged: () => syncLiveWatch(),
 };
 
+// Единый поиск по сайту: данные и персонаж читаются на момент открытия,
+// поэтому палитра всегда видит свежую базу после live-обновления.
+const palette = installPalette({
+  getData: () => ctx.data,
+  getChar: () => ctx.char,
+  navigate: (route) => {
+    if (location.hash === route) draw(true);
+    else location.hash = route;
+  },
+});
+
 function draw(full) {
   const { id, sub } = parseRoute();
   const tab = TABS.find((t) => t[0] === id) || TABS[0], y = scrollY;
@@ -136,6 +141,8 @@ function canApplyLive() {
   if (isEditable(document.activeElement)) return false;
   if (document.body.classList.contains('drawer-open')) return false;
   if (document.querySelector('#app .combo-pop:not([hidden])')) return false;
+  // Открытая палитра — это тоже ввод: не подменяем данные под курсором.
+  if (palette.isOpen()) return false;
   return true;
 }
 

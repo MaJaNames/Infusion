@@ -223,9 +223,28 @@ table{border-collapse:collapse;width:100%}td,th{padding:.35rem .6rem;border-bott
 .qty-btn{width:1.4rem;padding:0;border:0;background:none;color:var(--acc);font-size:1rem;line-height:1.4;cursor:pointer}
 .qty-btn:hover{color:var(--l)}
 .qty-btn:disabled{opacity:.3;cursor:default}
-.subtabs button.blocked{opacity:.55;border-style:dashed;display:inline-flex;flex-direction:column;align-items:flex-start;gap:0;cursor:not-allowed}
-.subtabs button.blocked .tabwhy{font-size:.62rem;opacity:.85}
 .ability-add-row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-top:.55rem}
+
+/* ===== Единый поиск по сайту (Ctrl/Cmd+K) ===== */
+.palette-backdrop{position:fixed;inset:0;z-index:69;background:rgba(0,0,0,.42)}
+.palette-backdrop[hidden],.palette[hidden]{display:none}
+.palette{position:fixed;z-index:70;top:max(6vh,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(94vw,640px);max-height:min(78vh,720px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 48px rgba(0,0,0,.32);overflow:hidden}
+.palette-head{display:flex;gap:.5rem;align-items:center;padding:.6rem .7rem;border-bottom:1px solid var(--line)}
+.palette-q{flex:1;min-width:0}
+.palette-list{overflow:auto;display:grid;gap:.15rem;padding:.4rem}
+.palette-row{display:flex;gap:.6rem;align-items:center;width:100%;text-align:left;padding:.45rem .6rem;border:1px solid transparent;background:none;border-radius:7px}
+.palette-row:hover,.palette-row.on{background:var(--bg);border-color:var(--line)}
+.palette-kind{flex:0 0 auto;min-width:5.5rem;font-size:.72rem;color:var(--mute);text-transform:uppercase;letter-spacing:.02em}
+.palette-kind.nav{color:var(--acc)}
+.palette-text{display:grid;gap:.05rem;min-width:0}
+.palette-text b{font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.palette-text small{color:var(--mute);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.palette-empty{margin:.6rem;color:var(--mute)}
+.palette-foot{display:flex;justify-content:space-between;gap:.6rem;padding:.45rem .7rem;border-top:1px solid var(--line);font-size:.72rem;color:var(--mute)}
+.palette-hint{font-variant-numeric:tabular-nums}
+body.palette-open{overflow:hidden}
+:root[data-ui=mobile] .palette{top:0;left:0;transform:none;width:100vw;height:100dvh;max-height:none;border-radius:0;border:0}
+:root[data-ui=mobile] .palette-kind{min-width:4.4rem;font-size:.66rem}
 
 /* ===== Подбор записей: выдвижная панель ===== */
 .picker-backdrop{position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.42)}
@@ -667,7 +686,7 @@ details.row.is-permalink>summary b{color:var(--acc)}
 @media print{
   @page{margin:12mm}
   body{background:#fff;color:#000}
-  header,#help,.toasts,.tabs,.subtabs,.page-tabs,.char-tabs,.char-nav,.char-summary,.char-issues,.picker-backdrop,.picker-panel,.toolbar,.db-toolbar,.filters-backdrop,.db-filters,.char-code,.btns,.x,.row-share,.row-inv{display:none!important}
+  header,#help,.toasts,.tabs,.subtabs,.page-tabs,.char-tabs,.char-nav,.char-summary,.char-issues,.picker-backdrop,.picker-panel,.palette,.palette-backdrop,.toolbar,.db-toolbar,.filters-backdrop,.db-filters,.char-code,.btns,.x,.row-share,.row-inv{display:none!important}
   main{max-width:none;padding:0}
   body.print-char #app>*:not(.print-sheet){display:none!important}
   body.print-char .print-sheet{display:block!important;color:#000}
