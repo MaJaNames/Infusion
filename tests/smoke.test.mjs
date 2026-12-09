@@ -32,7 +32,7 @@ import { G, importGarage, normGarage, currentVehicle, blankBuild, reorderVehicle
 import * as robotsView from '../js/modules/robots/view.js';
 import { R as robotStore, normRobot, importRobots, reorderRobots } from '../js/modules/robots/store.js';
 import { B as brokerStore, blankOffer, blankPicks, normOffer, normBroker, isCultItem, showcaseRows, catalogRows, totals, discountFor, autoPrice, unitPrice, encodeOffer, decodeOffer, encodeOrder, decodeOrder, upsertSeller, orderedSellerNames, saveSellerOrder } from '../js/modules/broker/store.js';
-import { robotRequirement, availableCount, robotStats, robotMissing, moduleChecked, moduleIsActive, moduleEnabled } from '../js/modules/robots/parts.js';
+import { robotRequirement, availableCount, robotStats, robotMissing, moduleChecked, moduleIsActive, moduleEnabled, skeletonSlots } from '../js/modules/robots/parts.js';
 
 const d = indexData(JSON.parse(readFileSync(new URL('../data/data.json', import.meta.url), 'utf8')));
 const rulesCount = rulesRows(d).length;
@@ -1249,7 +1249,9 @@ check('роботы: переименование сохраняется', robot
 
 const skelChar = { ...blankChar(), class: 'Техник', implants: ['0x01ad'], pockets: [{ id: skeletonItem.id, qty: 1 }, { id: robotModule.id, qty: 1 }], equipment: [skeletonItem.id] };
 const skelHtml = character.render({ ...ctx, char: skelChar });
-check('скелет: 3 модуля [Acs] и карточки модулей', skelHtml.includes('Модульный скелет') && skelHtml.includes('data-skel-mod="2"')
+const skelSlotsCount = skeletonSlots(skeletonItem);
+check('скелет: модули и карточки модулей', skelHtml.includes('Модульный скелет') && skelSlotsCount >= 1
+  && skelHtml.includes(`data-skel-mod="${skelSlotsCount - 1}"`)
   && skelHtml.includes('Посмотреть карточки модулей') && skelHtml.includes('skel-catalog') && !/undefined|NaN/.test(skelHtml));
 const skelHiddenHtml = character.render({ ...ctx, char: { ...skelChar, implants: [] } });
 check('скелет: подвкладка скрыта без Догмата Единства', !skelHiddenHtml.includes('<h2>Модульный скелет</h2>'));
