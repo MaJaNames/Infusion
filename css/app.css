@@ -34,6 +34,9 @@ button.danger{border-color:var(--bad);color:var(--bad)}
 .source-choice span{color:var(--mute);font-size:.85rem;font-weight:400}
 .source-modes{display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0}
 .source-modes button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);color:var(--acc)}
+.sync-fields{display:grid;gap:.55rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));margin:.55rem 0}
+.sync-fields label{display:grid;gap:.2rem;font-size:.85rem;color:var(--mute);min-width:0}
+.sync-fields input{width:100%}
 .list{display:grid;gap:.4rem}
 details.row{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--rc,var(--c));border-radius:6px}
 details.row[open]{border-color:var(--rc,var(--c))}

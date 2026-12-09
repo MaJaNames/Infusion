@@ -16,6 +16,10 @@ import { canonId, legacyId, canonKey, legacyKey, padIds } from '../js/core/ids.j
 import { collectEntries, describe, renderPage, renderLegacyRedirect, renderArchived } from '../tools/build-pages.mjs';
 import { rulesRows } from '../js/core/rules-rows.js';
 import { paletteEntries, paletteCommands, searchPalette } from '../js/core/palette.js';
+import {
+  backupFingerprint, clearGistConfig, createGistBackup, decideSync, gistConfigured,
+  loadGistConfig, parseGistId, readGistBackup, saveGistConfig, updateGistBackup,
+} from '../js/core/gist-sync.js';
 import * as databases from '../js/views/databases.js';
 import * as character from '../js/views/character.js';
 import * as utilities from '../js/views/utilities.js';
@@ -942,6 +946,146 @@ check('настройки: полная выгрузка всех данных �
 check('настройки: выбор источника базы и обновление',
   settingsHtml.includes(`data-source-mode="${SOURCE_SNAPSHOT}"`) && settingsHtml.includes(`data-source-mode="${SOURCE_LIVE}"`)
   && settingsHtml.includes('data-a="reload-db"') && settingsHtml.includes('Источник базы'));
+
+// --- Синхронизация через GitHub Gist ---
+check('gist: ID вытаскивается из ссылки или API-адреса', parseGistId('https://gist.github.com/user/abc123?x=1') === 'abc123'
+  && parseGistId('https://api.github.com/gists/def456') === 'def456' && parseGistId('abc123') === 'abc123');
+const fpA = backupFingerprint({ char: { name: 'A' }, garage: { vehicles: [] }, robots: { robots: [] }, theme: 'auto' });
+const fpB = backupFingerprint({ v: 3, exportedAt: '2020-01-01', char: { name: 'A' }, garage: { vehicles: [] }, robots: { robots: [] }, theme: 'auto' });
+const fpC = backupFingerprint({ char: { name: 'B' }, garage: { vehicles: [] }, robots: { robots: [] }, theme: 'auto' });
+check('gist: отпечаток не зависит от exportedAt и ловит изменения', fpA === fpB && fpA !== fpC);
+check('gist: решения синхронизации', decideSync({ localFp: 'a', remoteFp: 'a', baseLocalFp: 'x', baseRemoteFp: 'y' }) === 'none'
+  && decideSync({ localFp: 'b', remoteFp: 'a', baseLocalFp: 'a', baseRemoteFp: 'a' }) === 'push'
+  && decideSync({ localFp: 'a', remoteFp: 'b', baseLocalFp: 'a', baseRemoteFp: 'a' }) === 'pull'
+  && decideSync({ localFp: 'b', remoteFp: 'c', baseLocalFp: 'a', baseRemoteFp: 'a' }) === 'conflict'
+  && decideSync({ localFp: 'b', remoteFp: 'c', baseLocalFp: '', baseRemoteFp: '' }) === 'conflict'
+  // После «Забрать» нормализованные локальные данные могут отличаться от файла
+  // в гисте, но обе стороны остаются на своих базах — это не конфликт.
+  && decideSync({ localFp: 'b', remoteFp: 'c', baseLocalFp: 'b', baseRemoteFp: 'c' }) === 'none');
+
+const gistStore = new Map();
+const originalGistLs = globalThis.localStorage;
+globalThis.localStorage = {
+  getItem: (key) => (gistStore.has(key) ? gistStore.get(key) : null),
+  setItem: (key, value) => { gistStore.set(key, String(value)); },
+  removeItem: (key) => { gistStore.delete(key); },
+  clear: () => gistStore.clear(),
+};
+try {
+  check('gist: пустой конфиг', !gistConfigured(loadGistConfig()));
+  saveGistConfig({ token: ' tok ', gistId: ' id ', owner: 'user', filename: 'f.json', baseLocal: 'a', baseRemote: 'b', lastSync: '2026-01-01T00:00:00Z' });
+  const cfg = loadGistConfig();
+  check('gist: конфиг нормализуется и сохраняется', cfg.token === 'tok' && cfg.gistId === 'id' && cfg.owner === 'user'
+    && cfg.filename === 'f.json' && gistConfigured(cfg));
+  clearGistConfig();
+  check('gist: отключение чистит конфиг', !gistConfigured(loadGistConfig()));
+} finally {
+  if (originalGistLs === undefined) delete globalThis.localStorage;
+  else globalThis.localStorage = originalGistLs;
+}
+
+// Запросы к API проверяем на заглушке fetch.
+const originalGistFetch = globalThis.fetch;
+const gistCalls = [];
+let gistStatus = 200;
+let gistBody = {};
+globalThis.fetch = async (url, opts = {}) => {
+  gistCalls.push({ url: String(url), opts });
+  return {
+    ok: gistStatus >= 200 && gistStatus < 300,
+    status: gistStatus,
+    json: async () => gistBody,
+  };
+};
+try {
+  gistBody = { id: 'G1', owner: { login: 'user' }, updated_at: '2026-01-01T00:00:00Z' };
+  const created = await createGistBackup({ token: 'tok', content: '{"kind":"infusion-backup"}' });
+  check('gist: создание — POST с токеном и secret-гистом', created.gistId === 'G1' && created.owner === 'user'
+    && gistCalls[0].url === 'https://api.github.com/gists' && gistCalls[0].opts.method === 'POST'
+    && gistCalls[0].opts.headers.Authorization === 'Bearer tok'
+    && JSON.parse(gistCalls[0].opts.body).public === false
+    && JSON.parse(gistCalls[0].opts.body).files['infusion-backup.json'].content.includes('infusion-backup'));
+  gistBody = { id: 'G1', owner: { login: 'user' }, files: { 'infusion-backup.json': { filename: 'infusion-backup.json', content: '{"kind":"infusion-backup"}' } } };
+  const read = await readGistBackup({ token: 'tok', gistId: 'G1' });
+  check('gist: чтение файла', read.content.includes('infusion-backup') && gistCalls[1].url.endsWith('/gists/G1') && gistCalls[1].opts.method === 'GET');
+  gistBody = { id: 'G1', owner: { login: 'user' }, files: { 'infusion-backup.json': { filename: 'infusion-backup.json' } } };
+  const updated = await updateGistBackup({ token: 'tok', gistId: 'G1', content: '{"x":1}' });
+  check('gist: обновление — PATCH', updated.gistId === 'G1' && gistCalls[2].opts.method === 'PATCH'
+    && JSON.parse(gistCalls[2].opts.body).files['infusion-backup.json'].content === '{"x":1}');
+  gistStatus = 401;
+  gistBody = { message: 'Bad credentials' };
+  let gistError = '';
+  try { await readGistBackup({ token: 'bad', gistId: 'G1' }); } catch (e) { gistError = e.message; }
+  check('gist: понятная ошибка неверного токена', gistError.includes('токен'));
+} finally {
+  globalThis.fetch = originalGistFetch;
+}
+
+// Панель в настройках: поля и кнопки зависят от наличия конфига.
+const gistStore2 = new Map();
+const originalGistLs2 = globalThis.localStorage;
+globalThis.localStorage = {
+  getItem: (key) => (gistStore2.has(key) ? gistStore2.get(key) : null),
+  setItem: (key, value) => { gistStore2.set(key, String(value)); },
+  removeItem: (key) => { gistStore2.delete(key); },
+  clear: () => gistStore2.clear(),
+};
+try {
+  const emptySync = settings.render(ctx);
+  check('настройки: панель синхронизации и поля', emptySync.includes('Синхронизация') && emptySync.includes('data-sync="token"')
+    && emptySync.includes('data-a="gist-create"') && emptySync.includes('data-a="gist-connect"')
+    && !emptySync.includes('data-a="gist-sync"'));
+  saveGistConfig({ token: 'secret-token', gistId: 'G1', owner: 'user', baseLocal: 'a', baseRemote: 'a', lastSync: '2026-01-01T10:00:00Z' });
+  const connectedSync = settings.render(ctx);
+  check('настройки: подключённый гист и кнопки синхронизации', connectedSync.includes('data-a="gist-sync"')
+    && connectedSync.includes('data-a="gist-push"') && connectedSync.includes('data-a="gist-pull"')
+    && connectedSync.includes('data-a="gist-disconnect"')
+    && connectedSync.includes('gist.github.com/user/G1') && !connectedSync.includes('secret-token'));
+} finally {
+  if (originalGistLs2 === undefined) delete globalThis.localStorage;
+  else globalThis.localStorage = originalGistLs2;
+}
+
+// Кнопка «Отправить в гист»: PATCH и сохранение отпечатков для следующих проверок.
+const handlerStore = new Map();
+const originalHandlerLs = globalThis.localStorage;
+globalThis.localStorage = {
+  getItem: (key) => (handlerStore.has(key) ? handlerStore.get(key) : null),
+  setItem: (key, value) => { handlerStore.set(key, String(value)); },
+  removeItem: (key) => { handlerStore.delete(key); },
+  clear: () => handlerStore.clear(),
+};
+const originalPushFetch = globalThis.fetch;
+let pushCall = null;
+globalThis.fetch = async (url, opts = {}) => {
+  pushCall = { url: String(url), opts };
+  return { ok: true, status: 200, json: async () => ({ id: 'G1', owner: { login: 'user' }, files: {} }) };
+};
+try {
+  saveGistConfig({ token: 'oldtok', gistId: 'G1', owner: 'user' });
+  const syncMsgEl = { textContent: '', classList: { toggle() {} } };
+  const syncRoot = {
+    querySelector(sel) {
+      if (sel === '#sync-msg') return syncMsgEl;
+      if (sel === '[data-sync="token"]') return { value: 'newtok' };
+      if (sel === '[data-sync="gist"]') return { value: '' };
+      return null;
+    },
+  };
+  settings.bind(syncRoot, { ...ctx, rerender() {} });
+  await syncRoot.onclick({ target: { closest: (s) => (s === '[data-a]' ? { dataset: { a: 'gist-push' } } : null) } });
+  const pushedCfg = loadGistConfig();
+  check('gist: «Отправить в гист» делает PATCH и запоминает отпечатки', pushCall?.opts.method === 'PATCH'
+    && pushCall.url.endsWith('/gists/G1') && pushCall.opts.headers.Authorization === 'Bearer newtok'
+    && pushedCfg.token === 'newtok'
+    && pushedCfg.baseLocal && pushedCfg.baseLocal === pushedCfg.baseRemote
+    && !!pushedCfg.lastSync);
+} finally {
+  globalThis.fetch = originalPushFetch;
+  if (originalHandlerLs === undefined) delete globalThis.localStorage;
+  else globalThis.localStorage = originalHandlerLs;
+}
+
 const charDataHtml = character.render(ctx);
 check('персонаж: выгрузка, загрузка и сброс на своей вкладке',
   charDataHtml.includes('data-a="reset-char"') && charDataHtml.includes('data-a="export-char"') && charDataHtml.includes('data-a="import-char"'));
