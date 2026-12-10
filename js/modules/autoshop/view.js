@@ -6,6 +6,7 @@ import { comboList, closeCombos, openCombo, comboKeydown, installComboClose } fr
 import { enableTabReorder } from '../../core/tab-reorder.js';
 import { showToast } from '../../core/toast.js';
 import { fuzzyFilter } from '../../core/fuzzy.js';
+import { partSearchText } from '../../core/search-text.js';
 
 let OPEN_SOURCE = null; // раскрытый параметр в «Итогах»
 const OPEN_PART = new Set(); // раскрытые карточки деталей (ключ: транспорт + предмет)
@@ -25,7 +26,7 @@ const itemsForPath = (path, data, build) => {
 };
 // Детали в меню идут в порядке базы (по ID), без группировки по редкости.
 const rowsForPath = (path, data, build) => itemsForPath(path, data, build).map((p) => ({
-  id: p.item.id, text: optLabel(p.item), search: p.item.description || '',
+  id: p.item.id, text: optLabel(p.item), search: partSearchText(p),
 }));
 const fixWheels = (build, data) => {
   const parts = partsOf(data);

@@ -2,6 +2,7 @@ import { esc, num, label, optLabel, money, set, RC } from '../../core/util.js';
 import { comboList, closeCombos, openCombo, comboKeydown, installComboClose } from '../../core/combo.js';
 import { showToast } from '../../core/toast.js';
 import { fuzzyFilter } from '../../core/fuzzy.js';
+import { itemSearchText } from '../../core/search-text.js';
 import { enableTabReorder } from '../../core/tab-reorder.js';
 import { R, MAX_ROBOT_NAME, addRobot, removeRobot, saveRobots, currentRobot, exportRobots, importRobots, reorderRobots } from './store.js';
 import { isRobotBase, isRobotWeapon, isRobotModule, isBmet, robotKind, robotKindLabel, robotBase, robotStats, availableCount, robotRequirement, robotMissing, moduleChecked, moduleIsActive, weaponIndex, hasImplant } from './parts.js';
@@ -54,7 +55,7 @@ const inStock = (ctx, id) => (ctx.char?.pockets || []).some((e) => e.id === id &
 const rowsFor = (path, robot, ctx) => itemsFor(path, robot, ctx).map((it) => {
   const free = availableCount(ctx.char, R.robots, it.id, { robotId: robot.id, path });
   const stock = inStock(ctx, it.id) ? `свободно ${num(free)}` : 'нет в инвентаре';
-  return { id: it.id, text: `${optLabel(it)} · ${stock}`, search: it.description || '' };
+  return { id: it.id, text: `${optLabel(it)} · ${stock}`, search: itemSearchText(it) };
 });
 
 function picker(path, robot, ctx, slot, extra = '') {

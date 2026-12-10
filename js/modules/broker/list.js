@@ -3,6 +3,7 @@
 import { RARITIES, label, esc } from '../../core/util.js';
 import { RULES } from '../../character/rules.js';
 import { fuzzyFilter } from '../../core/fuzzy.js';
+import { itemSearchText } from '../../core/search-text.js';
 import { isFavorite } from '../../core/favorites.js';
 
 export const PAGE_SIZE = 40;
@@ -74,7 +75,7 @@ export function collectRows(state, rows) {
     iconic: r.item.iconic ? '1' : '0',
   }, f) && (!state.favOnly || isFavorite('items', r.id)));
   const { rows: found, scores } = fuzzyFilter(filtered, state.q, (r) =>
-    `${label(r.item)} ${r.item.description || ''} ${r.category || ''} ${r.item.organization || ''} ${r.item.tag || ''}`);
+    `${itemSearchText(r.item)} ${r.category || ''} ${r.price ?? ''} ${r.base ?? ''} ${r.discount ?? ''}`);
   const key = ITEM_SORT[state.sort?.[0]] ? state.sort[0] : 'id';
   const def = ITEM_SORT[key];
   const sign = state.sort?.[1] === -1 ? -1 : 1;
@@ -132,7 +133,7 @@ export function toolbarMarkup(listId, state, items) {
   const options = SORT_GROUPS.map(([g, keys]) =>
     `<optgroup label="${esc(g)}">${keys.map((k) => `<option value="${k}"${k === key ? ' selected' : ''}>${esc(ITEM_SORT[k].name)}</option>`).join('')}</optgroup>`).join('');
   return `<div class="toolbar db-toolbar">
-    <input type="search" data-list-q="${listId}" value="${esc(state.q)}" placeholder="Поиск" autocomplete="off">
+    <input type="search" data-list-q="${listId}" value="${esc(state.q)}" placeholder="Поиск по названию и параметрам" title="Операторы: И/AND/&, ИЛИ/OR/|, НЕ/NOT/!, фраза в кавычках, скобки." autocomplete="off">
     <button type="button" class="filters-btn" data-list-filters-open="${listId}" aria-expanded="${state.filtersOpen}">Фильтры</button>
     <div class="db-filters${state.filtersOpen ? ' open' : ''}" data-list-filters-panel="${listId}">
       <div class="filters-head"><b>Фильтры и сортировка</b><button type="button" class="x" data-list-filters-close="${listId}" title="Закрыть">✕</button></div>

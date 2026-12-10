@@ -319,6 +319,19 @@ dbRoot.onchange({ target: { dataset: { showIds: '' }, checked: false } });
 // Нечёткий поиск: часть слова, опечатка и порядок по точности.
 check('fuzzy: часть слова, опечатка и отсутствие совпадений', fuzzyScore('рем', 'D.P.L Рем-перчатка') > 0 && fuzzyScore('перчатко', 'D.P.L Рем-перчатка') > 0 && fuzzyScore('xyz', 'D.P.L Рем-перчатка') === 0);
 check('fuzzy: дефис и точки в запросе', fuzzyScore('рем-перчатка', 'D.P.L Рем-перчатка') > 0 && fuzzyScore('D.P.L', 'D.P.L Рем-перчатка') === 1 && fuzzyScore('-', 'D.P.L Рем-перчатка') === 0);
+const boolText = 'Вектор Кронотический 0-8 Мгновенно';
+check('fuzzy: операторы И/ИЛИ/НЕ и скобки', fuzzyScore('вектор & кронотический', boolText) > 0
+  && fuzzyScore('вектор & плазма', boolText) === 0
+  && fuzzyScore('плазма | вектор', boolText) > 0
+  && fuzzyScore('плазма | огонь', boolText) === 0
+  && fuzzyScore('вектор -плазма', boolText) > 0
+  && fuzzyScore('вектор -кронотический', boolText) === 0
+  && fuzzyScore('(плазма | вектор) & мгновенно', boolText) > 0);
+check('fuzzy: словесные операторы и фраза в кавычках', fuzzyScore('вектор И кронотический', boolText) > 0
+  && fuzzyScore('плазма ИЛИ вектор', boolText) > 0
+  && fuzzyScore('вектор НЕ плазма', boolText) > 0
+  && fuzzyScore('"кронотический 0-8"', boolText) > 0
+  && fuzzyScore('"8 0"', boolText) === 0);
 clickDbTab('items');
 dbRoot.oninput({ target: { dataset: { k: 'q' }, value: 'рем' } });
 check('база: нечёткий поиск находит «Рем-перчатку»', dbRes.innerHTML.includes('Рем-перчатка'));
@@ -327,6 +340,20 @@ check('база: лучшие совпадения идут первыми', /Р
 dbRoot.oninput({ target: { dataset: { k: 'q' }, value: 'перчатко' } });
 check('база: нечёткий поиск прощает опечатку', dbRes.innerHTML.includes('Рем-перчатка'));
 dbRoot.oninput({ target: { dataset: { k: 'q' }, value: '' } });
+
+// Параметры карт (а не только механика) участвуют в поиске: дальность, тип урона, параметры.
+clickDbTab('cards');
+const distCard = d.cards.find((x) => /^0-8$/.test(x.distance));
+dbRoot.oninput({ target: { dataset: { k: 'q' }, value: '"дальность 0-8"' } });
+check('база: поиск по дальности карты', !!distCard && dbRes.innerHTML.includes(distCard.name), distCard?.name);
+dbRoot.oninput({ target: { dataset: { k: 'q' }, value: 'тип урона кронотический' } });
+check('база: поиск по типу урона карты', dbRes.innerHTML.includes('Кронотический'), dbRes.innerHTML.slice(0, 80));
+dbRoot.oninput({ target: { dataset: { k: 'q' }, value: 'вектор | плазма' } });
+check('база: оператор ИЛИ в поиске карт', dbRes.innerHTML.includes('Вектор'));
+dbRoot.oninput({ target: { dataset: { k: 'q' }, value: 'вектор -кронотический' } });
+check('база: оператор НЕ исключает записи', !dbRes.innerHTML.includes('Вектор'));
+dbRoot.oninput({ target: { dataset: { k: 'q' }, value: '' } });
+clickDbTab('items');
 
 // Калькулятор вероятностей: строка 2 из xlsx.
 const calcBase = probability({ stat: 7, bonus: 0, target: 81, mode: 'none' });

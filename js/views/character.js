@@ -24,6 +24,7 @@ import {
 import { parsePart } from '../modules/autoshop/parser.js';
 import { comboList, groupedRows, closeCombos, openCombo, comboKeydown, installComboClose } from '../core/combo.js';
 import { fuzzyScore, fuzzyFilter } from '../core/fuzzy.js';
+import { itemSearchText, cardSearchText } from '../core/search-text.js';
 
 const OPEN = new Set(); // раскрытые описания навыков, чтобы состояние переживало перерисовку
 const OPEN_ROWS = new Set(); // раскрытые карточки предметов и карт
@@ -191,14 +192,14 @@ function adderRows(kind, c, d) {
     group: d.statMap.get(s.stat)?.name || 'Навыки', search: s.description || '',
   }));
   if (kind === 'beasts') return beastAdderRows(c, d);
-  if (kind === 'pockets') return d.items.map((it) => ({ id: it.id, text: optionLabel(it), group: it.category || 'Без категории', search: it.description || '' }));
+  if (kind === 'pockets') return d.items.map((it) => ({ id: it.id, text: optionLabel(it), group: it.category || 'Без категории', search: itemSearchText(it) }));
   if (kind === 'repository') return d.cards.map((x) => {
     const own = c.class && x.classes.includes(c.class), general = x.classes.includes('Общие');
-    return { id: x.id, text: optLabel(x), group: own ? c.class : general ? 'Общие' : 'Другие классы', rank: own ? 0 : general ? 1 : 2, search: x.mechanics || '' };
+    return { id: x.id, text: optLabel(x), group: own ? c.class : general ? 'Общие' : 'Другие классы', rank: own ? 0 : general ? 1 : 2, search: cardSearchText(x) };
   });
   // Импланты ставятся сразу из справочника и не занимают места в хранилище.
-  if (kind === 'implants') return d.items.filter((it) => it.category === 'Имплант').map((it) => ({ id: it.id, text: optionLabel(it), group: 'Импланты', search: it.description || '' }));
-  return c.pockets.map((e) => d.itemMap.get(e.id)).filter(Boolean).filter((it) => it.tag !== STORAGE_TAG).map((it) => ({ id: it.id, text: optionLabel(it), group: it.category || 'Без категории', search: it.description || '' }));
+  if (kind === 'implants') return d.items.filter((it) => it.category === 'Имплант').map((it) => ({ id: it.id, text: optionLabel(it), group: 'Импланты', search: itemSearchText(it) }));
+  return c.pockets.map((e) => d.itemMap.get(e.id)).filter(Boolean).filter((it) => it.tag !== STORAGE_TAG).map((it) => ({ id: it.id, text: optionLabel(it), group: it.category || 'Без категории', search: itemSearchText(it) }));
 }
 
 function groupOptions(rows) {
@@ -435,12 +436,8 @@ const matchesFilters = (values, filters) => Object.entries(filters || {}).every(
 });
 
 function filterRowSearch(x, kind) {
-  if (kind === 'repository') {
-    const cd = x.cd;
-    return `${cd ? label(cd) : ''} ${cd?.description || ''} ${cd?.mechanics || ''} ${cd?.tag || ''} ${cd?.school || ''} ${cd?.essence || ''} ${(cd?.classes || []).join(' ')} ${cd?.creation || ''}`;
-  }
-  const it = x.it;
-  return `${it ? label(it) : ''} ${it?.description || ''} ${it?.tag || ''} ${it?.category || ''} ${it?.organization || ''} ${it?.rarity || ''}`;
+  if (kind === 'repository') return cardSearchText(x.cd);
+  return itemSearchText(x.it);
 }
 
 function filteredList(kind, rows, defs, state) {
@@ -540,7 +537,7 @@ const itemPickEntry = (it, group, rank = 0) => ({
   meta: [it.rarity, it.tag && it.tag !== '—' ? it.tag : '', it.organization !== 'Общедоступно' ? it.organization : '']
     .filter(Boolean).join(' · '),
   desc: it.description || '',
-  search: `${it.name || ''} ${it.description || ''} ${it.tag || ''} ${it.category || ''} ${it.organization || ''} ${it.rarity || ''}`,
+  search: itemSearchText(it),
   f: { rar: it.rarity, category: it.category, tag: it.tag, organization: it.organization },
   it,
 });
@@ -590,7 +587,7 @@ function pickerEntries(kind, c, d, slot = -1) {
         order: x.id,
         meta: [x.rarity, x.school, x.essence, x.creation].filter(Boolean).join(' · '),
         desc: x.mechanics || '',
-        search: `${x.name || ''} ${x.mechanics || ''} ${x.tag || ''} ${x.school || ''} ${x.essence || ''} ${(x.classes || []).join(' ')} ${x.creation || ''}`,
+        search: cardSearchText(x),
         f: { rar: x.rarity, school: x.school, essence: x.essence, creation: x.creation, consumable: x.consumable ? '1' : '0' },
         cd: x,
       };

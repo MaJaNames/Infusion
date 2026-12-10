@@ -3,9 +3,10 @@
 import { esc, label } from './util.js';
 import { fuzzyFilter } from './fuzzy.js';
 import { rulesRows } from './rules-rows.js';
+import { itemSearchText, cardSearchText, ruleSearchText } from './search-text.js';
 
 const MAX_RESULTS = 40;
-const DESC_LIMIT = 320;
+const DESC_LIMIT = 640;
 
 const COMMANDS = [
   { title: 'База: предметы', sub: '#db/items', route: '#db/items', command: true },
@@ -43,7 +44,7 @@ export function paletteEntries(d) {
       sub: [it.rarity, it.category].filter(Boolean).join(' · '),
       kind: 'Предмет',
       route: `#db/items/${encodeURIComponent(String(it.id))}`,
-      search: clip([it.name, it.description, it.tag, it.category, it.organization].filter(Boolean).join(' ')),
+      search: clip(itemSearchText(it)),
     });
   }
   for (const cd of d.cards || []) {
@@ -52,7 +53,7 @@ export function paletteEntries(d) {
       sub: [cd.rarity, cd.school].filter(Boolean).join(' · '),
       kind: 'Карта',
       route: `#db/cards/${encodeURIComponent(String(cd.id))}`,
-      search: clip([cd.name, cd.mechanics, cd.tag, cd.school, cd.essence, (cd.classes || []).join(' ')].filter(Boolean).join(' ')),
+      search: clip(cardSearchText(cd)),
     });
   }
   for (const row of rulesRows(d)) {
@@ -61,7 +62,7 @@ export function paletteEntries(d) {
       sub: [row.type, row.sub].filter(Boolean).join(' · '),
       kind: row.type || 'Справочник',
       route: `#db/rules/${encodeURIComponent(String(row.id))}`,
-      search: clip([row.name, row.detail, row.description].filter(Boolean).join(' ')),
+      search: clip(ruleSearchText(row)),
     });
   }
   entriesCache.set(d, list);
@@ -193,7 +194,7 @@ export function installPalette({ getData, getChar, navigate }) {
     panel.setAttribute('aria-modal', 'true');
     panel.setAttribute('aria-label', 'Поиск по сайту');
     panel.innerHTML = `<div class="palette-head">
-        <input class="palette-q" type="search" placeholder="Поиск по базе, персонажу и утилитам…" autocomplete="off" aria-label="Поиск по сайту">
+        <input class="palette-q" type="search" placeholder="Поиск по базе, параметрам и утилитам…" title="Слова ищутся по названию, описанию и всем параметрам. Операторы: И/AND/&, ИЛИ/OR/|, НЕ/NOT/!, фраза в кавычках, скобки." autocomplete="off" aria-label="Поиск по сайту">
         <button type="button" class="x" data-palette-close title="Закрыть" aria-label="Закрыть">✕</button>
       </div>
       <div class="palette-list" data-palette-list role="listbox" aria-label="Результаты поиска"></div>

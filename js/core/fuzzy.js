@@ -1,6 +1,7 @@
 // Нечёткий поиск без внешних зависимостей: точное слово, начало слова, подстрока,
 // подпоследовательность, опечатки (включая перестановки), раскладка (EN↔RU),
 // склеенные/разорванные пробелами слова и учёт порядка слов. Работает офлайн и на GitHub Pages.
+// Плюс логические операторы: И/AND/&, ИЛИ/OR/|, НЕ/NOT/! и префикс «-», фразы в кавычках, скобки.
 const norm = (s) => String(s ?? '').toLowerCase().replace(/ё/g, 'е');
 const words = (s) => norm(s).split(/[^a-zа-я0-9]+/).filter(Boolean);
 
@@ -170,40 +171,203 @@ function scoreTokens(tokens, list, normText, normQuery) {
   return avg * (0.92 + 0.08 * orderFactor);
 }
 
-// 0 — запрос не найден; 1 — точное совпадение. Все слова запроса должны найтись.
-export function fuzzyScore(query, text) {
-  const q = norm(query).trim();
-  if (!q) return 1;
-  const normText = norm(text);
-  const list = words(normText);
-  if (!list.length) return 0;
+// ===== Логические операторы =====
+// &, &&, +, «И», «AND» — все термины (по умолчанию между словами тоже И);
+// |, ||, «ИЛИ», «OR» — любой из терминов; !, «НЕ», «NOT», префикс «-» — исключение;
+// «фраза в кавычках» — точная подстрока; скобки задают порядок.
+const WORD_OPS = { and: 'and', 'и': 'and', or: 'or', 'или': 'or', not: 'not', 'не': 'not' };
+const TERM_BREAK = /[\s()&|!+"«»“”]/;
 
-  const tokens = words(q);
-  let score = scoreTokens(tokens, list, normText, q);
+function tokenizeQuery(query) {
+  const src = String(query ?? '');
+  const out = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '(' || ch === ')') { out.push({ t: ch }); i++; continue; }
+    if (ch === '&') { out.push({ t: 'and' }); i += src[i + 1] === '&' ? 2 : 1; continue; }
+    if (ch === '|') { out.push({ t: 'or' }); i += src[i + 1] === '|' ? 2 : 1; continue; }
+    if (ch === '+') { out.push({ t: 'and' }); i++; continue; }
+    if (ch === '!') { out.push({ t: 'not' }); i++; continue; }
+    if (ch === '-') {
+      const prev = i > 0 ? src[i - 1] : '';
+      const next = src[i + 1] || '';
+      // Минус в начале токена — исключение, внутри слова («рем-перчатка») — дефис.
+      if (next && !/\s/.test(next) && (!prev || /[\s(&|!+-]/.test(prev))) {
+        out.push({ t: 'not' });
+        i++;
+        continue;
+      }
+    }
+    if (ch === '"' || ch === '«' || ch === '“') {
+      const close = ch === '"' ? '"' : ch === '«' ? '»' : '”';
+      let j = src.indexOf(close, i + 1);
+      if (j < 0) j = src.length;
+      out.push({ t: 'term', raw: src.slice(i + 1, j), phrase: true });
+      i = j < src.length ? j + 1 : j;
+      continue;
+    }
+    let j = i;
+    while (j < src.length && !TERM_BREAK.test(src[j])) j++;
+    if (j === i) j++; // страховка от зацикливания на одиночном спецсимволе
+    const raw = src.slice(i, j);
+    const op = WORD_OPS[norm(raw)];
+    if (op) out.push({ t: op });
+    else out.push({ t: 'term', raw });
+    i = j;
+  }
+  return out;
+}
 
-  // Если не нашлось (или слабо) — пробуем переключить раскладку (EN↔RU).
-  const switched = switchLayout(q);
-  if (switched !== q) {
-    const altTokens = words(switched);
-    const altScore = scoreTokens(altTokens, list, normText, switched) * 0.96;
-    if (altScore > score) score = altScore;
+function termNode(tok) {
+  const raw = String(tok.raw ?? '');
+  const q = norm(raw).trim();
+  return { type: 'term', raw, q, tokens: words(q), phrase: !!tok.phrase };
+}
+
+// Разбор запроса в дерево: NOT > AND (в т.ч. неявный) > OR.
+export function parseQuery(query) {
+  const tokens = tokenizeQuery(query);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const startsOperand = (tok) => !!tok && (tok.t === 'term' || tok.t === 'not' || tok.t === '(');
+
+  function parseOr() {
+    const items = [parseAnd()].filter(Boolean);
+    while (peek()?.t === 'or') {
+      pos++;
+      const rhs = parseAnd();
+      if (rhs) items.push(rhs);
+    }
+    if (!items.length) return null;
+    return items.length === 1 ? items[0] : { type: 'or', children: items };
+  }
+  function parseAnd() {
+    const items = [];
+    const first = parseUnary();
+    if (first) items.push(first);
+    while (true) {
+      const tok = peek();
+      if (!tok) break;
+      if (tok.t === 'and') {
+        pos++;
+        const rhs = parseUnary();
+        if (rhs) items.push(rhs);
+        continue;
+      }
+      if (startsOperand(tok)) {
+        const rhs = parseUnary();
+        if (rhs) items.push(rhs);
+        continue;
+      }
+      break;
+    }
+    if (!items.length) return null;
+    return items.length === 1 ? items[0] : { type: 'and', children: items };
+  }
+  function parseUnary() {
+    if (peek()?.t === 'not') {
+      pos++;
+      const inner = parseUnary();
+      return inner ? { type: 'not', child: inner } : null;
+    }
+    return parsePrimary();
+  }
+  function parsePrimary() {
+    const tok = peek();
+    if (!tok) return null;
+    if (tok.t === 'term') { pos++; return termNode(tok); }
+    if (tok.t === '(') {
+      pos++;
+      const inner = parseOr();
+      if (peek()?.t === ')') pos++;
+      return inner;
+    }
+    pos++; // лишний оператор пропускаем: «& плазма» = «плазма»
+    return null;
   }
 
+  return parseOr();
+}
+
+// Оценка одного термина по нормализованному тексту и его словам.
+function termScore(node, list, normText) {
+  if (!node.tokens.length) return 0;
+  const switched = switchLayout(node.q);
+  // Фраза в кавычках требует точного вхождения (с учётом раскладки).
+  if (node.phrase && node.q) {
+    const exact = normText.includes(node.q) || (switched !== node.q && normText.includes(switched));
+    if (!exact) return 0;
+  }
+  let score = scoreTokens(node.tokens, list, normText, node.q);
+  // Если не нашлось (или слабо) — пробуем переключить раскладку (EN↔RU).
+  if (switched !== node.q) {
+    const altTokens = words(switched);
+    if (altTokens.length) {
+      const altScore = scoreTokens(altTokens, list, normText, switched) * 0.96;
+      if (altScore > score) score = altScore;
+    }
+  }
   return score;
 }
 
+function evalQuery(node, list, normText) {
+  if (!node) return 0;
+  if (node.type === 'term') return termScore(node, list, normText);
+  if (node.type === 'not') return evalQuery(node.child, list, normText) > 0 ? 0 : 1;
+  if (node.type === 'or') {
+    let best = 0;
+    for (const child of node.children) {
+      const s = evalQuery(child, list, normText);
+      if (s > best) best = s;
+    }
+    return best;
+  }
+  if (node.type === 'and') {
+    let total = 0;
+    for (const child of node.children) {
+      const s = evalQuery(child, list, normText);
+      if (!(s > 0)) return 0;
+      total += s;
+    }
+    return total / node.children.length;
+  }
+  return 0;
+}
+
+// 0 — запрос не найден; 1 — точное совпадение. Учитывает логические операторы.
+export function fuzzyScore(query, text) {
+  const raw = String(query ?? '').trim();
+  if (!raw) return 1;
+  const node = parseQuery(raw);
+  const normText = norm(text);
+  const list = words(normText);
+  if (!list.length) return 0;
+  return evalQuery(node, list, normText);
+}
+
 // Оценка по массиву полей с весами: [{ text, weight }, ...] или строке.
-function scoreEntry(q, qSwitched, entry) {
+function hasNot(node) {
+  if (!node) return false;
+  if (node.type === 'not') return true;
+  if (node.type === 'and' || node.type === 'or') return node.children.some(hasNot);
+  return false;
+}
+
+function scoreEntry(node, entry) {
   if (typeof entry === 'string' || entry == null) {
     const normText = norm(entry);
     const list = words(normText);
     if (!list.length) return 0;
-    let s = scoreTokens(words(q), list, normText, q);
-    if (qSwitched !== q) {
-      const alt = scoreTokens(words(qSwitched), list, normText, qSwitched) * 0.96;
-      if (alt > s) s = alt;
-    }
-    return s;
+    return evalQuery(node, list, normText);
+  }
+
+  // Исключение должно проверяться по всем полям сразу, иначе пустое поле
+  // («search» без описания) даёт ложное «термина нет» и строка не исключается.
+  if (hasNot(node)) {
+    const text = entry.map((part) => (Array.isArray(part) ? part[0] : part?.text) ?? '').join(' ');
+    return scoreEntry(node, text);
   }
 
   let best = 0;
@@ -212,7 +376,7 @@ function scoreEntry(q, qSwitched, entry) {
     const text = Array.isArray(part) ? part[0] : part?.text;
     const weight = (Array.isArray(part) ? part[1] : part?.weight) ?? 1;
     if (weight > maxWeight) maxWeight = weight;
-    const s = fuzzyScore(q, text) * weight;
+    const s = scoreEntry(node, text) * weight;
     if (s > best) best = s;
   }
   return maxWeight > 0 ? Math.min(1, best / maxWeight) : best;
@@ -221,13 +385,13 @@ function scoreEntry(q, qSwitched, entry) {
 // Удобный фильтр для массивов: возвращает строки с оценкой и сортирует по точности.
 // textOf(row) может возвращать строку или массив полей [{ text, weight }, ...].
 export function fuzzyFilter(rows, query, textOf) {
-  const q = norm(query).trim();
-  if (!q) return { rows: [...rows], scores: null };
-  const qSwitched = switchLayout(q);
+  const raw = String(query ?? '').trim();
+  if (!raw) return { rows: [...rows], scores: null };
+  const node = parseQuery(raw);
   const scores = new Map();
   const out = [];
   for (const row of rows) {
-    const s = scoreEntry(q, qSwitched, textOf(row));
+    const s = node ? scoreEntry(node, textOf(row)) : 0;
     if (s > 0) {
       out.push(row);
       scores.set(row, s);

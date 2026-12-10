@@ -7,6 +7,7 @@ import { rulesRows } from '../core/rules-rows.js';
 import { permalinkPath } from '../core/links.js';
 import { canonKey } from '../core/ids.js';
 import { isFavorite, toggleFavorite, favoriteKey } from '../core/favorites.js';
+import { itemSearchText, cardSearchText, partSearchText, ruleSearchText } from '../core/search-text.js';
 
 const TABS = [['items', 'Предметы'], ['cards', 'Карты'], ['parts', 'Детали Кочевника'], ['rules', 'Справочник']];
 const DEFAULT_SORT = { items: ['id', 1], cards: ['id', 1], parts: ['id', 1], rules: ['group', 1] };
@@ -310,24 +311,24 @@ function collect(d, c) {
   let rows, draw, sortKind = null, scores = null, ord = null;
   if (S.tab === 'items') {
     ({ rows, scores } = fuzzyFilter(favKeep('items', 'items', d.items.filter((i) => matches({ rar: i.rarity, category: i.category, organization: i.organization, iconic: i.iconic ? '1' : '0' }, f))),
-      q, (i) => `${label(i)} ${i.description} ${i.category} ${i.organization} ${i.tag}`));
+      q, itemSearchText));
     draw = (it, controls, o = {}) => itemRow(it, controls, { ...o, id: S.showIds ? it.id : null, openKey: `items:${it.id}`, open: isOpen(it.id), permalink: isOpen(it.id), share: permalinkPath('items', it.id), fav: { kind: 'items', id: it.id }, inv: showInv ? { id: it.id, name: it.name, kind: 'pockets', qty: inPockets(c, it.id) } : null });
     sortKind = 'items';
     ord = new Map(d.items.map((x, i) => [x, i + 1]));
   } else if (S.tab === 'cards') {
     ({ rows, scores } = fuzzyFilter(favKeep('cards', 'cards', d.cards.filter((c) => matches({ rar: c.rarity, classes: c.classes, school: c.school, essence: c.essence, creation: c.creation, consumable: c.consumable ? '1' : '0', iconic: c.iconic ? '1' : '0' }, f))),
-      q, (c) => `${c.name} ${c.mechanics} ${c.school} ${arr(c.classes)} ${c.essence || ''}`));
+      q, cardSearchText));
     draw = (cd, controls, o = {}) => cardRow(cd, controls, { ...o, id: S.showIds ? cd.id : null, openKey: `cards:${cd.id}`, open: isOpen(cd.id), permalink: isOpen(cd.id), share: permalinkPath('cards', cd.id), fav: { kind: 'cards', id: cd.id }, inv: showInv ? { id: cd.id, name: cd.name, kind: 'repository', qty: inRepository(c, cd.id) } : null });
     sortKind = 'cards';
     ord = new Map(d.cards.map((x, i) => [x, i + 1]));
   } else if (S.tab === 'parts') {
     ({ rows, scores } = fuzzyFilter(favKeep('items', 'parts', partsOf(d).filter((p) => matches({ rar: p.item.rarity, kind: p.stats.kind, organization: p.item.organization }, f)), (p) => p.item.id),
-      q, (p) => `${label(p.item)} ${p.item.description} ${p.stats.unique || ''}`));
+      q, partSearchText));
     draw = (p, controls, o = {}) => partRow(p, { ...o, id: S.showIds ? p.item.id : null, openKey: `parts:${p.item.id}`, open: isOpen(p.item.id), permalink: isOpen(p.item.id), share: permalinkPath('items', p.item.id), shareTitle: 'Скопировать ссылку на предмет', fav: { kind: 'items', id: p.item.id }, inv: showInv ? { id: p.item.id, name: p.item.name, kind: 'pockets', qty: inPockets(c, p.item.id) } : null });
     sortKind = 'parts';
   } else {
     ({ rows, scores } = fuzzyFilter(favKeep('rules', 'rules', rulesRows(d).filter((r) => matches({ group: r.group, sub: r.sub, rar: r.rarity }, f))),
-      q, (r) => `${r.name} ${r.description} ${r.detail} ${r.group} ${r.sub}`));
+      q, ruleSearchText));
     draw = (r, controls, o = {}) => ruleRow(r, { ...o, id: S.showIds ? r.dbId : null, openKey: `rules:${r.id}`, open: isOpen(r.id), permalink: isOpen(r.id), share: permalinkPath('rules', r.id), fav: { kind: 'rules', id: r.id } });
     sortKind = 'rules';
   }
@@ -388,7 +389,7 @@ export function render(ctx) {
       </div>`;
   return `<div class="tabs db-tabs">${TABS.map(([id, t]) => `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}">${t}</button>`).join('')}</div>
     <select class="tabs-select" data-tab-select="1" aria-label="Раздел базы данных">${TABS.map(([id, t]) => `<option value="${id}"${S.tab === id ? ' selected' : ''}>${t}</option>`).join('')}</select>
-    <div class="toolbar db-toolbar"><input type="search" data-k="q" placeholder="Поиск" value="${esc(S.q)}"><button type="button" class="inv-mode${S.invMode ? ' on' : ''}" data-inv-mode aria-pressed="${S.invMode}" title="Показывает счётчик в строках: предметы и детали — в хранилище, карты — в репозиторий">＋ В инвентарь</button><button type="button" class="filters-btn" data-filters-open aria-expanded="false" title="Открыть фильтры">Фильтры</button>${sortBar(S.tab)}
+    <div class="toolbar db-toolbar"><input type="search" data-k="q" placeholder="Поиск по названию и параметрам" title="Слова ищутся по названию, описанию и всем параметрам. Операторы: И/AND/&, ИЛИ/OR/|, НЕ/NOT/!, фраза в кавычках, скобки." value="${esc(S.q)}"><button type="button" class="inv-mode${S.invMode ? ' on' : ''}" data-inv-mode aria-pressed="${S.invMode}" title="Показывает счётчик в строках: предметы и детали — в хранилище, карты — в репозиторий">＋ В инвентарь</button><button type="button" class="filters-btn" data-filters-open aria-expanded="false" title="Открыть фильтры">Фильтры</button>${sortBar(S.tab)}
       <div class="db-filters" data-filters-panel>
         <div class="filters-head"><b>Фильтры</b><button type="button" class="x" data-filters-close title="Закрыть">✕</button></div>
         ${filterDefs(d, S.tab).map((f) => multi(f.k, f.label, f.options, cur[f.k])).join('')}
