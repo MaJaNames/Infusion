@@ -7,6 +7,7 @@ import { permalinkPath } from '../../core/links.js';
 import { isFavorite, toggleFavorite, favoriteKey } from '../../core/favorites.js';
 import { showToast } from '../../core/toast.js';
 import { enableTabReorder } from '../../core/tab-reorder.js';
+import { effectLinks } from '../../core/effect-links.js';
 import {
   B, blankOffer, blankPicks, blankPricing, saveBroker, sellerNameOf,
   readSellers, upsertSeller, orderedSellerNames, saveSellerOrder, isCultItem, categoryLabel, categoryRank,
@@ -219,7 +220,7 @@ function drawSellerPick(ctx, row) {
       <span class="price">${money(row.price)}<small class="sell">в наличии ${num(row.have)}</small></span>
       <button type="button" class="broker-add${entry ? ' on' : ''}" data-broker-add="${esc(row.id)}">${entry ? `✓ ×${num(entry.qty)}` : '+'}</button>
     </span></summary>
-    <div class="body"><p class="desc">${esc(row.item.description || 'Описание не заполнено.')}</p></div>
+    <div class="body"><p class="desc">${effectLinks(row.item.description || 'Описание не заполнено.', ctx.data)}</p></div>
   </details>`;
 }
 
@@ -240,7 +241,7 @@ function drawAssort(ctx, row) {
     </span></summary>
     <div class="body">
       <span class="broker-price-edit">Своя цена, кр. <input type="number" min="0" max="${MAX_PRICE}" step="1" inputmode="numeric" data-broker-price="${esc(row.id)}" value="${row.custom ? row.price : ''}" placeholder="авто" aria-label="Своя цена"></span>
-      <p class="desc">${esc(row.item.description || 'Описание не заполнено.')}</p>
+      <p class="desc">${effectLinks(row.item.description || 'Описание не заполнено.', ctx.data)}</p>
     </div>
   </details>`;
 }
@@ -259,7 +260,7 @@ function drawClient(ctx, row, from) {
       </span>
       <span class="price" data-price-row="${esc(row.id)}">${priceBlock(row)}</span>
     </span></summary>
-    <div class="body"><p class="desc">${esc(row.item.description || 'Описание не заполнено.')}</p></div>
+    <div class="body"><p class="desc">${effectLinks(row.item.description || 'Описание не заполнено.', ctx.data)}</p></div>
   </details>`;
 }
 

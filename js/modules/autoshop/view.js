@@ -7,6 +7,7 @@ import { enableTabReorder } from '../../core/tab-reorder.js';
 import { showToast } from '../../core/toast.js';
 import { fuzzyFilter } from '../../core/fuzzy.js';
 import { partSearchText } from '../../core/search-text.js';
+import { effectLinks } from '../../core/effect-links.js';
 
 let OPEN_SOURCE = null; // раскрытый параметр в «Итогах»
 const OPEN_PART = new Set(); // раскрытые карточки деталей (ключ: транспорт + предмет)
@@ -213,7 +214,7 @@ export function render(ctx) {
             ? `<div class="chips">${droneChips(p.drone, now)}<span class="chip drone">Дрон</span></div><span class="meta">Характеристики дрона считаются отдельно и не входят в итоги.</span>`
             : `<div class="chips">${statChips(p.stats)}</div>`}
           ${p.drone ? '' : hpChip}
-          ${p.stats.unique ? `<span class="meta">${esc(p.stats.unique)}</span>` : ''}
+          ${p.stats.unique ? `<span class="meta">${effectLinks(p.stats.unique, ctx.data)}</span>` : ''}
         </div>
         <span class="price">${money(p.item.cost)}</span>
       </summary>

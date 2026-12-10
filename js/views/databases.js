@@ -8,6 +8,7 @@ import { permalinkPath } from '../core/links.js';
 import { canonKey } from '../core/ids.js';
 import { isFavorite, toggleFavorite, favoriteKey } from '../core/favorites.js';
 import { itemSearchText, cardSearchText, partSearchText, ruleSearchText } from '../core/search-text.js';
+import { effectLinks } from '../core/effect-links.js';
 
 const TABS = [['items', 'Предметы'], ['cards', 'Карты'], ['parts', 'Детали Кочевника'], ['rules', 'Справочник']];
 const DEFAULT_SORT = { items: ['id', 1], cards: ['id', 1], parts: ['id', 1], rules: ['group', 1] };
@@ -68,16 +69,16 @@ const roReq = (it) => {
 export const itemRow = (it, controls = '', o = {}) => row(RC[it.rarity] || 'c', `<span class="tag">${esc(it.tag || '—')}</span><b>${esc(it.name)}</b>`,
   `${esc(it.rarity)} · ${esc(it.category)}${it.iconic && it.rarity !== 'Культовый' ? ' · культовый' : ''}${it.organization !== 'Общедоступно' ? ' · ' + esc(it.organization) : ''}`,
   `${credits(o.cost ?? it.cost)}${qtyLine(o.qty)}${roReq(it)}<small class="sell">${credits(sell(it))}</small>`,
-  `${controls}<p class="desc">${esc(it.description)}</p>`, o);
+  `${controls}<p class="desc">${effectLinks(it.description, o.d)}</p>`, o);
 
 export const cardRow = (c, controls = '', o = {}) => row(RC[c.rarity] || 'c', `<span class="tag">${esc(c.tag || '—')}</span><b>${esc(c.name)}</b>`,
   `${esc(c.rarity)} · ${esc(c.school)}${c.essence ? ' · ' + esc(c.essence) : ''}`,
   `${c.price_tali ? tali(c.price_tali) : '—'}${qtyLine(o.qty)}${c.kronos ? `<small>Кронос ${num(c.kronos)}</small>` : ''}`,
-  `${controls}<div class="chips">${(c.classes || []).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}${c.consumable ? '<span class="chip warn">расходуется</span>' : ''}</div>
-   <p class="desc">${esc(c.mechanics)}</p>${dl([['Параметры', c.params], ['Тип урона', c.damage_type], ['Дальность', c.distance], ['Срабатывание', c.activation], ['Эффекты', c.effects], ['Испытание', c.test], ['Усиление', c.amplify], ['Сотворение', c.creation === 'Базис' ? '' : c.creation]])}`, o);
+  `${controls}<div class="chips">${(c.classes || []).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}${(c.effects || []).map((x) => `<span class="chip effect-chip">${effectLinks(x, o.d)}</span>`).join('')}${c.consumable ? '<span class="chip warn">расходуется</span>' : ''}</div>
+   <p class="desc">${effectLinks(c.mechanics, o.d)}</p>${dl([['Параметры', c.params], ['Тип урона', c.damage_type], ['Дальность', c.distance], ['Срабатывание', c.activation], ['Испытание', c.test], ['Усиление', c.amplify], ['Сотворение', c.creation === 'Базис' ? '' : c.creation]])}`, o);
 
 const partRow = (p, o = {}) => row(RC[p.item.rarity] || 'c', `<span class="tag">${KIND_LABEL[p.stats.kind] || '?'}</span><b>${esc(p.item.name)}</b>`, esc(p.item.rarity), `${credits(p.item.cost)}${roReq(p.item)}`,
-  `<div class="chips">${p.drone ? `${droneChips(p.drone)}<span class="chip drone">Дрон</span>` : statChips(p.stats)}</div><p class="desc">${esc(p.stats.unique)}</p>`, o);
+  `<div class="chips">${p.drone ? `${droneChips(p.drone)}<span class="chip drone">Дрон</span>` : statChips(p.stats)}</div><p class="desc">${effectLinks(p.stats.unique, o.d)}</p>`, o);
 
 const ITEM_SORT = {
   name: sdef('Название', (it) => label(it)),
@@ -343,19 +344,19 @@ function collect(d, c) {
   if (S.tab === 'items') {
     ({ rows, scores } = fuzzyFilter(favKeep('items', 'items', d.items.filter((i) => matches({ rar: i.rarity, category: i.category, organization: i.organization, iconic: i.iconic ? '1' : '0' }, f))),
       q, itemSearchText));
-    draw = (it, controls, o = {}) => itemRow(it, controls, { ...o, id: S.showIds ? it.id : null, openKey: `items:${it.id}`, open: isOpen(it.id), permalink: isOpen(it.id), share: permalinkPath('items', it.id), fav: { kind: 'items', id: it.id }, inv: showInv ? { id: it.id, name: it.name, kind: 'pockets', qty: inPockets(c, it.id) } : null });
+    draw = (it, controls, o = {}) => itemRow(it, controls, { ...o, d, id: S.showIds ? it.id : null, openKey: `items:${it.id}`, open: isOpen(it.id), permalink: isOpen(it.id), share: permalinkPath('items', it.id), fav: { kind: 'items', id: it.id }, inv: showInv ? { id: it.id, name: it.name, kind: 'pockets', qty: inPockets(c, it.id) } : null });
     sortKind = 'items';
     ord = new Map(d.items.map((x, i) => [x, i + 1]));
   } else if (S.tab === 'cards') {
     ({ rows, scores } = fuzzyFilter(favKeep('cards', 'cards', d.cards.filter((c) => matches({ rar: c.rarity, classes: c.classes, school: c.school, essence: c.essence, creation: c.creation, consumable: c.consumable ? '1' : '0', iconic: c.iconic ? '1' : '0' }, f))),
       q, cardSearchText));
-    draw = (cd, controls, o = {}) => cardRow(cd, controls, { ...o, id: S.showIds ? cd.id : null, openKey: `cards:${cd.id}`, open: isOpen(cd.id), permalink: isOpen(cd.id), share: permalinkPath('cards', cd.id), fav: { kind: 'cards', id: cd.id }, inv: showInv ? { id: cd.id, name: cd.name, kind: 'repository', qty: inRepository(c, cd.id) } : null });
+    draw = (cd, controls, o = {}) => cardRow(cd, controls, { ...o, d, id: S.showIds ? cd.id : null, openKey: `cards:${cd.id}`, open: isOpen(cd.id), permalink: isOpen(cd.id), share: permalinkPath('cards', cd.id), fav: { kind: 'cards', id: cd.id }, inv: showInv ? { id: cd.id, name: cd.name, kind: 'repository', qty: inRepository(c, cd.id) } : null });
     sortKind = 'cards';
     ord = new Map(d.cards.map((x, i) => [x, i + 1]));
   } else if (S.tab === 'parts') {
     ({ rows, scores } = fuzzyFilter(favKeep('items', 'parts', partsOf(d).filter((p) => matches({ rar: p.item.rarity, kind: p.stats.kind, organization: p.item.organization }, f)), (p) => p.item.id),
       q, partSearchText));
-    draw = (p, controls, o = {}) => partRow(p, { ...o, id: S.showIds ? p.item.id : null, openKey: `parts:${p.item.id}`, open: isOpen(p.item.id), permalink: isOpen(p.item.id), share: permalinkPath('items', p.item.id), shareTitle: 'Скопировать ссылку на предмет', fav: { kind: 'items', id: p.item.id }, inv: showInv ? { id: p.item.id, name: p.item.name, kind: 'pockets', qty: inPockets(c, p.item.id) } : null });
+    draw = (p, controls, o = {}) => partRow(p, { ...o, d, id: S.showIds ? p.item.id : null, openKey: `parts:${p.item.id}`, open: isOpen(p.item.id), permalink: isOpen(p.item.id), share: permalinkPath('items', p.item.id), shareTitle: 'Скопировать ссылку на предмет', fav: { kind: 'items', id: p.item.id }, inv: showInv ? { id: p.item.id, name: p.item.name, kind: 'pockets', qty: inPockets(c, p.item.id) } : null });
     sortKind = 'parts';
   } else {
     ({ rows, scores } = fuzzyFilter(favKeep('rules', 'rules', rulesRows(d).filter((r) => matches({ group: r.group, sub: r.sub, rar: r.rarity }, f))),

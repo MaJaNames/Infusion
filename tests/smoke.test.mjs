@@ -16,6 +16,7 @@ import { canonId, legacyId, canonKey, legacyKey, padIds } from '../js/core/ids.j
 import { collectEntries, describe, renderPage, renderLegacyRedirect, renderArchived } from '../tools/build-pages.mjs';
 import { rulesRows } from '../js/core/rules-rows.js';
 import { paletteEntries, paletteCommands, searchPalette } from '../js/core/palette.js';
+import { effectLinks } from '../js/core/effect-links.js';
 import {
   backupFingerprint, clearGistConfig, createGistBackup, decideSync, gistConfigured,
   loadGistConfig, parseGistId, readGistBackup, saveGistConfig, updateGistBackup,
@@ -44,6 +45,18 @@ check('эффекты: 55 записей в снимке и карта ID', d.ef
 check('эффекты: пять категорий и признак значения', effectRows.length === 55 && new Set(effectRows.map((r) => r.sub)).size === 5
   && effectRows.some((r) => r.name === 'Кровотечение' && r.detail === 'Со значением')
   && effectRows.some((r) => r.name === 'Ожог' && !r.detail), `${effectRows.length}`);
+const bleedItem = d.items.find((it) => /Кровотечение/.test(it.description || ''));
+check('эффекты: ссылка в описании предмета', !!bleedItem
+  && databases.itemRow(bleedItem, '', { d }).includes('href="#db/rules/effect-0x0001"')
+  && databases.itemRow(bleedItem, '', { d }).includes('class="effect-link"'));
+const fastCard = d.cards.find((cd) => (cd.effects || []).includes('Быстрый'));
+check('эффекты: синоним в карте ведёт на «Быстрое»', !!fastCard
+  && databases.cardRow(fastCard, '', { d }).includes('href="#db/rules/effect-0x0040"'));
+check('эффекты: ссылки экранируют разметку', effectLinks('Кровотечение <b>', d).includes('&lt;b&gt;')
+  && effectLinks('Кровотечение <b>', d).includes('effect-0x0001'));
+check('эффекты: без базы эффектов остаётся обычный текст', effectLinks('Кровотечение', null) === 'Кровотечение');
+check('эффекты: ссылка только на целое слово', !effectLinks('Кровотечением', d).includes('effect-link')
+  && effectLinks('«Кровотечение»', d).includes('href="#db/rules/effect-0x0001"'));
 
 const c = blankChar();
 Object.assign(c.stats, { strength: 5, dexterity: 9, intelligence: 7, will: 7, charisma: 3, perception: 9, technique: 6, luck: 7, constitution: 5 });
@@ -1197,7 +1210,7 @@ check('роботы: БМЕТ требует «Атсуши продвинуты
   && robotRequirement(robotStore.robots[0], d, { ...noImp, implants: ['0x01ac'] }).ok);
 const bmetHtml = robotsView.render({ ...ctx, char: { ...noImp, implants: ['0x01ac'] } });
 check('роботы: мастерская показывает БМЕТ, ОЗ и уникальный эффект', bmetHtml.includes('БМЕТ') && bmetHtml.includes('250')
-  && bmetHtml.includes('разведка') && bmetHtml.includes(esc(bmetOrion.description)) && !/undefined|NaN/.test(bmetHtml));
+  && bmetHtml.includes('разведка') && bmetHtml.includes(effectLinks(bmetOrion.description, d)) && !/undefined|NaN/.test(bmetHtml));
 
 const prismChar = {
   ...blankChar(), class: 'Техник', implants: ['0x0189'],

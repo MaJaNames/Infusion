@@ -13,6 +13,7 @@ import {
   collectCharacterStats, CHAR_STAT_LABELS, CHAR_STAT_ORDER, STAT_SOURCE_TYPE_LABEL,
 } from '../character/stats.js';
 import { itemRow, cardRow } from './databases.js';
+import { effectLinks } from '../core/effect-links.js';
 import { G, partCount } from '../modules/autoshop/store.js';
 import { partsOf, statChips } from '../modules/autoshop/parts.js';
 import { summarize } from '../modules/autoshop/aggregate.js';
@@ -816,19 +817,19 @@ function inventoryRow(kind, row, c, d) {
     if (!row.it) return missing(kind, i, row.e.id);
     const key = `pockets.${row.it.id}`;
     return itemRow(row.it, `<div class="ctl">${qtyInput(kind, i, row.e.qty)}${del(kind, i)}</div>`,
-      { qty: row.e.qty, openKey: key, open: OPEN_ROWS.has(key), badge: qtyStepper(kind, i, Number(row.e.qty) || 0) });
+      { qty: row.e.qty, openKey: key, open: OPEN_ROWS.has(key), badge: qtyStepper(kind, i, Number(row.e.qty) || 0), d });
   }
   if (kind === 'repository') {
     if (!row.cd) return missing(kind, i, row.e.id);
     const key = `repository.${row.cd.id}`;
     return cardRow(row.cd, `<div class="ctl">${qtyInput(kind, i, row.e.qty)}${del(kind, i)}</div>`,
-      { qty: row.e.qty, openKey: key, open: OPEN_ROWS.has(key), badge: qtyStepper(kind, i, Number(row.e.qty) || 0) });
+      { qty: row.e.qty, openKey: key, open: OPEN_ROWS.has(key), badge: qtyStepper(kind, i, Number(row.e.qty) || 0), d });
   }
   if (kind === 'equipment') {
     if (!row.it) return missing(kind, i, row.id);
     const key = `equipment.${row.it.id}`;
     return itemRow(row.it, `<div class="ctl">${del(kind, i)}</div>`,
-      { openKey: key, open: OPEN_ROWS.has(key), badge: '<span class="chip total">надето</span>' });
+      { openKey: key, open: OPEN_ROWS.has(key), badge: '<span class="chip total">надето</span>', d });
   }
   if (kind === 'implants') {
     if (!row.it) return missing(kind, i, row.id);
@@ -837,7 +838,7 @@ function inventoryRow(kind, row, c, d) {
     const install = RULES.clinicCost[row.it.rarity] || 0;
     const badge = `<span class="chip">установлен</span><label class="clinic-toggle" title="Установка в клинике: +${num(install)}. В продажу не входит"><input type="checkbox" data-clinic="${esc(row.id)}"${on ? ' checked' : ''}> Клиника</label>`;
     return itemRow(row.it, `<div class="ctl">${del(kind, i)}</div>`,
-      { badge, cost: (row.it.cost || 0) + (on ? install : 0), openKey: key, open: OPEN_ROWS.has(key) });
+      { badge, cost: (row.it.cost || 0) + (on ? install : 0), openKey: key, open: OPEN_ROWS.has(key), d });
   }
   return '';
 }
@@ -1242,7 +1243,7 @@ function statsPanel(c, d) {
         <div class="stats-source-flags">${statsCondToggle(src)}${statsSourceToggle(src)}</div>
       </summary>
       <div class="part-desc">
-        <p class="desc">${esc(src.description || 'Описание не заполнено.')}</p>
+        <p class="desc">${effectLinks(src.description || 'Описание не заполнено.', d)}</p>
         ${src.hasConditional ? `<div class="cond-list"><h4>Условие источника</h4>${statsConditionalRow(src)}</div>` : ''}
       </div>
     </details>`;
@@ -1429,7 +1430,7 @@ function skeletonPanel(c, d) {
     return `<select data-skel-mod="${i}"><option value="">—</option>${opts(list, cur, (it) => optLabel(it), (it) => it.id)}</select>`;
   };
   const card = (it) => `<details class="line skel-card"><summary><span class="grow"><b>${esc(label(it))}</b> <span class="meta">${esc(it.category || '')}</span></span><span class="chip">${esc(it.rarity || '')}</span></summary>
-    <div class="body"><div class="chips">${statChips(parsePart(it.description))}</div><p class="desc">${esc(it.description || 'Описание пока не заполнено.')}</p></div></details>`;
+    <div class="body"><div class="chips">${statChips(parsePart(it.description))}</div><p class="desc">${effectLinks(it.description || 'Описание пока не заполнено.', d)}</p></div></details>`;
   const equippedCards = [current, ...modules].filter(Boolean).map(card).join('');
   const catalog = d.items.filter(isRobotModule).map(card).join('');
   return `<section class="panel"><h2>Модульный скелет</h2>

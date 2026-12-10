@@ -180,6 +180,9 @@ table{border-collapse:collapse;width:100%}td,th{padding:.35rem .6rem;border-bott
 .rule-nav .tabcount{font-size:.72rem;opacity:.75;margin-left:.15rem}
 .rule-sub-nav{padding-top:.45rem;border-top:1px dashed var(--line)}
 .rule-alias{margin:.4rem 0 0}
+.effect-link{color:var(--acc);text-decoration:underline dotted;text-underline-offset:2px}
+.effect-link:hover{text-decoration-style:solid}
+.chip.effect-chip{color:var(--acc);border-color:var(--acc);text-decoration:none}
 
 .inv-tools{display:flex;gap:.6rem;align-items:flex-end;flex-wrap:wrap;margin:.35rem 0 .6rem}
 .inv-tools .add{margin:0;flex:1 1 100%;min-width:0}

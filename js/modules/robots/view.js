@@ -9,6 +9,7 @@ import { isRobotBase, isRobotWeapon, isRobotModule, isBmet, robotKind, robotKind
 import { bmetLimit, ROBOT_IMPLANTS } from '../../character/rules.js';
 import { statChips } from '../autoshop/parts.js';
 import { parsePart } from '../autoshop/parser.js';
+import { effectLinks } from '../../core/effect-links.js';
 
 const OPEN_PART = new Set(); // раскрытые карточки установленных деталей робота
 let OPEN_SOURCE = null; // раскрытый параметр в «Итогах»
@@ -191,7 +192,7 @@ export function render(ctx) {
         </div>
         <span class="price">${money(it.cost)}</span>
       </summary>
-      <div class="part-desc"><p class="desc">${esc(it.description || 'Описание не заполнено.')}</p></div>
+      <div class="part-desc"><p class="desc">${effectLinks(it.description || 'Описание не заполнено.', ctx.data)}</p></div>
     </details>`;
   }).join('');
 
