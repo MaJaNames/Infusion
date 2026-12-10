@@ -4,11 +4,11 @@ import { RULES, itemRoRequirement } from '../character/rules.js';
 import { partsOf, KIND_LABEL, STAT_LABEL, statChips, droneChips } from '../modules/autoshop/parts.js';
 import { showToast } from '../core/toast.js';
 import { rulesRows } from '../core/rules-rows.js';
-import { permalinkPath } from '../core/links.js';
+import { permalinkPath, hashRoute } from '../core/links.js';
 import { canonKey } from '../core/ids.js';
 import { isFavorite, toggleFavorite, favoriteKey } from '../core/favorites.js';
 import { itemSearchText, cardSearchText, partSearchText, ruleSearchText } from '../core/search-text.js';
-import { effectLinks } from '../core/effect-links.js';
+import { effectLinks, effectChips, effectMentions, effectKey } from '../core/effect-links.js';
 
 const TABS = [['items', 'Предметы'], ['cards', 'Карты'], ['parts', 'Детали Кочевника'], ['rules', 'Справочник']];
 const DEFAULT_SORT = { items: ['id', 1], cards: ['id', 1], parts: ['id', 1], rules: ['group', 1] };
@@ -16,8 +16,8 @@ const S = {
   tab: 'items', q: '',
   shown: { items: 40, cards: 40, parts: 40, rules: 30 },
   filters: {
-    items: { rar: '', category: '', organization: '', iconic: '' },
-    cards: { rar: '', classes: '', school: '', essence: '', creation: '', consumable: '', iconic: '' },
+    items: { rar: '', category: '', organization: '', eff: '', iconic: '' },
+    cards: { rar: '', classes: '', school: '', essence: '', creation: '', consumable: '', eff: '', iconic: '' },
     parts: { rar: '', kind: '', organization: '' },
     rules: { group: '', sub: '', rar: '' },
   },
@@ -44,7 +44,7 @@ const RULE_SUB_RANK = new Map([['Ранги', 0], ['Сущности', 1], ['С�
   ['Числовые', 7], ['На персонажа', 8], ['Предметы и карты', 9], ['Атаки', 10], ['Особые', 11]]);
 
 const dl = (pairs) => `<dl>${pairs.filter(([, v]) => v && v.length).map(([k, v]) => `<dt>${k}</dt><dd>${esc(Array.isArray(v) ? v.join(', ') : v)}</dd>`).join('')}</dl>`;
-const row = (cls, title, meta, price, body, o = {}) => `<details class="row ${cls}${o.permalink ? ' is-permalink' : ''}"${o.openKey ? ` data-row="${esc(o.openKey)}"` : ''}${o.open ? ' data-deep-open="1" open' : ''}><summary><div>${o.ord ? `<span class="row-no" title="Порядковый номер в data.json">#${num(o.ord)}</span>` : ''}${title}<div class="meta">${meta}${o.id ? ` <span class="row-id" title="ID в БД">ID ${esc(o.id)}</span>` : ''}</div></div><span class="row-side">${o.badge || ''}${o.fav ? `<button type="button" class="row-fav${isFavorite(o.fav.kind, o.fav.id) ? ' on' : ''}" data-fav="${esc(favoriteKey(o.fav.kind, o.fav.id))}" title="В избранное" aria-label="В избранное">★</button>` : ''}${o.inv ? `<span class="row-inv" title="Инвентарь персонажа"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" data-delta="-1"${o.inv.qty ? '' : ' disabled'} title="Убрать 1 шт." aria-label="Убрать 1 шт. из инвентаря">−</button><input class="inv-qty" type="number" min="0" max="9999" step="1" inputmode="numeric" data-inv-qty="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" value="${o.inv.qty}" aria-label="Количество в инвентаре"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" data-delta="1" title="Добавить 1 шт." aria-label="Добавить 1 шт. в инвентарь">+</button></span>` : ''}<span class="price">${price}</span>${o.share ? `<button type="button" class="row-share" data-share="${esc(o.share)}" title="${esc(o.shareTitle || 'Скопировать ссылку')}" aria-label="${esc(o.shareTitle || 'Скопировать ссылку')}">🔗</button>` : ''}</span></summary><div class="body">${body}</div></details>`;
+const row = (cls, title, meta, price, body, o = {}) => `<details class="row ${cls}${o.permalink ? ' is-permalink' : ''}"${o.openKey ? ` data-row="${esc(o.openKey)}"` : ''}${o.open ? ' data-deep-open="1" open' : ''}><summary><div>${o.ord ? `<span class="row-no" title="Порядковый номер в data.json">#${num(o.ord)}</span>` : ''}${title}<div class="meta">${meta}${o.id ? ` <span class="row-id" title="ID в БД">ID ${esc(o.id)}</span>` : ''}${o.effects || ''}</div></div><span class="row-side">${o.badge || ''}${o.fav ? `<button type="button" class="row-fav${isFavorite(o.fav.kind, o.fav.id) ? ' on' : ''}" data-fav="${esc(favoriteKey(o.fav.kind, o.fav.id))}" title="В избранное" aria-label="В избранное">★</button>` : ''}${o.inv ? `<span class="row-inv" title="Инвентарь персонажа"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" data-delta="-1"${o.inv.qty ? '' : ' disabled'} title="Убрать 1 шт." aria-label="Убрать 1 шт. из инвентаря">−</button><input class="inv-qty" type="number" min="0" max="9999" step="1" inputmode="numeric" data-inv-qty="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" value="${o.inv.qty}" aria-label="Количество в инвентаре"><button type="button" class="inv-btn" data-inv="${esc(o.inv.id)}" data-name="${esc(o.inv.name)}" data-inv-kind="${esc(o.inv.kind)}" data-delta="1" title="Добавить 1 шт." aria-label="Добавить 1 шт. в инвентарь">+</button></span>` : ''}<span class="price">${price}</span>${o.share ? `<button type="button" class="row-share" data-share="${esc(o.share)}" title="${esc(o.shareTitle || 'Скопировать ссылку')}" aria-label="${esc(o.shareTitle || 'Скопировать ссылку')}">🔗</button>` : ''}</span></summary><div class="body">${body}</div></details>`;
 const qtyLine = (qty) => (qty ? `<small>Кол-во: ${num(qty)}</small>` : '');
 const credits = (n) => money(n, 'credits');
 const tali = (n) => money(n, 'tali');
@@ -66,16 +66,22 @@ const roReq = (it) => {
   return `<small class="ro-req" title="Требуется репутация ${num(ro)} РО">${num(ro)} РО</small>`;
 };
 
-export const itemRow = (it, controls = '', o = {}) => row(RC[it.rarity] || 'c', `<span class="tag">${esc(it.tag || '—')}</span><b>${esc(it.name)}</b>`,
-  `${esc(it.rarity)} · ${esc(it.category)}${it.iconic && it.rarity !== 'Культовый' ? ' · культовый' : ''}${it.organization !== 'Общедоступно' ? ' · ' + esc(it.organization) : ''}`,
-  `${credits(o.cost ?? it.cost)}${qtyLine(o.qty)}${roReq(it)}<small class="sell">${credits(sell(it))}</small>`,
-  `${controls}<p class="desc">${effectLinks(it.description, o.d)}</p>`, o);
+export const itemRow = (it, controls = '', o = {}) => {
+  const effects = o.d ? effectChips(effectMentions(o.d).itemEffects.get(it.id)) : '';
+  return row(RC[it.rarity] || 'c', `<span class="tag">${esc(it.tag || '—')}</span><b>${esc(it.name)}</b>`,
+    `${esc(it.rarity)} · ${esc(it.category)}${it.iconic && it.rarity !== 'Культовый' ? ' · культовый' : ''}${it.organization !== 'Общедоступно' ? ' · ' + esc(it.organization) : ''}`,
+    `${credits(o.cost ?? it.cost)}${qtyLine(o.qty)}${roReq(it)}<small class="sell">${credits(sell(it))}</small>`,
+    `${controls}<p class="desc">${effectLinks(it.description, o.d)}</p>`, { ...o, effects });
+};
 
-export const cardRow = (c, controls = '', o = {}) => row(RC[c.rarity] || 'c', `<span class="tag">${esc(c.tag || '—')}</span><b>${esc(c.name)}</b>`,
-  `${esc(c.rarity)} · ${esc(c.school)}${c.essence ? ' · ' + esc(c.essence) : ''}`,
-  `${c.price_tali ? tali(c.price_tali) : '—'}${qtyLine(o.qty)}${c.kronos ? `<small>Кронос ${num(c.kronos)}</small>` : ''}`,
-  `${controls}<div class="chips">${(c.classes || []).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}${(c.effects || []).map((x) => `<span class="chip effect-chip">${effectLinks(x, o.d)}</span>`).join('')}${c.consumable ? '<span class="chip warn">расходуется</span>' : ''}</div>
-   <p class="desc">${effectLinks(c.mechanics, o.d)}</p>${dl([['Параметры', c.params], ['Тип урона', c.damage_type], ['Дальность', c.distance], ['Срабатывание', c.activation], ['Испытание', c.test], ['Усиление', c.amplify], ['Сотворение', c.creation === 'Базис' ? '' : c.creation]])}`, o);
+export const cardRow = (c, controls = '', o = {}) => {
+  const effects = o.d ? effectChips(effectMentions(o.d).cardEffects.get(c.id)) : '';
+  return row(RC[c.rarity] || 'c', `<span class="tag">${esc(c.tag || '—')}</span><b>${esc(c.name)}</b>`,
+    `${esc(c.rarity)} · ${esc(c.school)}${c.essence ? ' · ' + esc(c.essence) : ''}`,
+    `${c.price_tali ? tali(c.price_tali) : '—'}${qtyLine(o.qty)}${c.kronos ? `<small>Кронос ${num(c.kronos)}</small>` : ''}`,
+    `${controls}<div class="chips">${(c.classes || []).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}${(c.effects || []).map((x) => `<span class="chip effect-chip">${effectLinks(x, o.d)}</span>`).join('')}${c.consumable ? '<span class="chip warn">расходуется</span>' : ''}</div>
+   <p class="desc">${effectLinks(c.mechanics, o.d)}</p>${dl([['Параметры', c.params], ['Тип урона', c.damage_type], ['Дальность', c.distance], ['Срабатывание', c.activation], ['Испытание', c.test], ['Усиление', c.amplify], ['Сотворение', c.creation === 'Базис' ? '' : c.creation]])}`, { ...o, effects });
+};
 
 const partRow = (p, o = {}) => row(RC[p.item.rarity] || 'c', `<span class="tag">${KIND_LABEL[p.stats.kind] || '?'}</span><b>${esc(p.item.name)}</b>`, esc(p.item.rarity), `${credits(p.item.cost)}${roReq(p.item)}`,
   `<div class="chips">${p.drone ? `${droneChips(p.drone)}<span class="chip drone">Дрон</span>` : statChips(p.stats)}</div><p class="desc">${effectLinks(p.stats.unique, o.d)}</p>`, o);
@@ -210,11 +216,43 @@ function sortRows(kind, rows, scores = null) {
 }
 
 const RULE_COLOR = { 'Ранг': 'c', 'Сущность': 'e', 'Способность': 'u', 'Мутация': 'u', 'Подкласс': 'u', 'Маневр': 'r', 'Правило': 'e', 'Эффект': 'u', 'Зверь': 'r', 'Черта': 'l', 'Навык': 'c' };
+
+const plural = (n, one, few, many) => {
+  const n10 = n % 10, n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+  return many;
+};
+const countText = (n, one, few, many) => `${num(n)} ${plural(n, one, few, many)}`;
+const EFFECT_USAGE_LIMIT = 12;
+
+// Обратные ссылки на странице эффекта: где он встречается и сколько раз.
+function effectUsageBlock(usage) {
+  if (!usage) return '';
+  const section = (title, list, tab, forms) => {
+    if (!list.length) return '';
+    const rest = list.length - EFFECT_USAGE_LIMIT;
+    return `<div class="effect-usage-row">
+      <div class="meta"><b>${title}</b> · ${countText(list.length, ...forms)} · <a href="#db/${tab}?eff=${encodeURIComponent(effectKey(usage.effect))}">открыть в базе</a></div>
+      <div class="chips">${list.slice(0, EFFECT_USAGE_LIMIT).map((x) => `<a class="chip" href="${esc(hashRoute(tab, x.id))}">${esc(x.name)}</a>`).join('')}${rest > 0 ? `<span class="chip eff-more">и ещё ${num(rest)}</span>` : ''}</div>
+    </div>`;
+  };
+  const items = section('Предметы', usage.items, 'items', ['предмет', 'предмета', 'предметов']);
+  const cards = section('Карты', usage.cards, 'cards', ['карта', 'карты', 'карт']);
+  if (!items && !cards) return '<p class="meta">Пока не встречается в предметах и картах.</p>';
+  return `<div class="effect-usage"><h4>Встречается в</h4>${items}${cards}</div>`;
+}
+
 const ruleRow = (r, o = {}) => {
   const aliases = (r.aliases || []).filter((a) => a && a !== r.name);
+  const usage = r.type === 'Эффект' && o.d && r.dbId ? effectMentions(o.d).byEffect.get(r.dbId) : null;
+  const used = usage
+    ? [usage.items.length ? countText(usage.items.length, 'предмет', 'предмета', 'предметов') : '',
+      usage.cards.length ? countText(usage.cards.length, 'карта', 'карты', 'карт') : ''].filter(Boolean).join(' · ')
+    : '';
   return row(r.rc || RULE_COLOR[r.type] || 'c', `<span class="tag">${esc(r.sub || r.type)}</span><b>${esc(r.name)}</b>`,
-    `${esc(r.group)}${r.detail ? ' · ' + esc(r.detail) : ''}${r.rarity ? ' · ' + esc(r.rarity) : ''}`, '',
-    `${aliases.length ? `<div class="meta rule-alias">Также: ${aliases.map(esc).join(', ')}</div>` : ''}<p class="desc">${esc(r.description)}</p>`, o);
+    `${esc(r.group)}${r.detail ? ' · ' + esc(r.detail) : ''}${r.rarity ? ' · ' + esc(r.rarity) : ''}${used ? ' · ' + used : ''}`, '',
+    `${aliases.length ? `<div class="meta rule-alias">Также: ${aliases.map(esc).join(', ')}</div>` : ''}<p class="desc">${esc(r.description)}</p>${effectUsageBlock(usage)}`, o);
 };
 
 function subOptions(d, group) {
@@ -229,11 +267,28 @@ function subOptions(d, group) {
 const boolOpts = [['1', 'Да'], ['0', 'Нет']];
 const flagOpts = [['1', 'Культовые'], ['0', 'Без статуса']];
 
+// Фильтр «Эффект»: только те эффекты, которые реально встречаются в записях раздела.
+// Значение — ключ пермалинка (effect-0x0001), подпись — название и число записей.
+function effectFilterDef(d, kind) {
+  const usage = effectMentions(d);
+  const rows = [...usage.byEffect.values()]
+    .map((record) => ({ effect: record.effect, count: (kind === 'items' ? record.items : record.cards).length }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count || cmpText(a.effect.name, b.effect.name));
+  return {
+    k: 'eff',
+    label: 'Любой эффект',
+    options: rows.map(({ effect, count }) => [effectKey(effect), `${effect.name} · ${count}`]),
+    labels: new Map(rows.map(({ effect }) => [effectKey(effect), effect.name])),
+  };
+}
+
 function filterDefs(d, tab) {
   if (tab === 'items') {
     return [
       { k: 'rar', label: 'Любая редкость', options: RARITIES.map((x) => [x, x]) },
       { k: 'category', label: 'Любая категория', options: uniq(d.items, 'category').map((x) => [x, x]) },
+      effectFilterDef(d, 'items'),
       { k: 'organization', label: 'Любая организация', options: uniq(d.items, 'organization').map((x) => [x, x]) },
       { k: 'iconic', label: 'Культовый: любой', options: flagOpts },
     ];
@@ -244,6 +299,7 @@ function filterDefs(d, tab) {
       { k: 'rar', label: 'Любая редкость', options: RARITIES.filter((r) => d.cards.some((c) => c.rarity === r)).map((x) => [x, x]) },
       { k: 'classes', label: 'Любой класс', options: classes.map((x) => [x, x]) },
       { k: 'school', label: 'Любая школа', options: uniq(d.cards, 'school').map((x) => [x, x]) },
+      effectFilterDef(d, 'cards'),
       { k: 'essence', label: 'Любая сущность', options: uniq(d.cards, 'essence').map((x) => [x, x]) },
       { k: 'creation', label: 'Любое сотворение', options: uniq(d.cards, 'creation').map((x) => [x, x]) },
       { k: 'consumable', label: 'Расходуемая: любая', options: boolOpts },
@@ -335,20 +391,31 @@ const inRepository = (c, id) => (c?.repository || []).filter((e) => e.id === id)
 // Избранное хранится по виду пермалинка, а фильтр включается для подвкладки.
 const favKeep = (kind, tab, list, idOf = (x) => x.id) => (S.favOnly[tab] ? list.filter((x) => isFavorite(kind, idOf(x))) : list);
 
+// Значения фильтра «Эффект» — ключи пермалинков: effect-0x0001.
+const effectKeysByRecord = (d, kind) => {
+  const map = new Map();
+  const mentions = effectMentions(d);
+  for (const [id, list] of (kind === 'items' ? mentions.itemEffects : mentions.cardEffects)) map.set(id, list.map(effectKey));
+  return map;
+};
+
 // Собирает отфильтрованный и отсортированный список для текущей вкладки.
 function collect(d, c) {
   const q = S.q.trim(), f = S.filters[S.tab] || {};
+  const needEff = normFilter(f.eff).length > 0;
   const showInv = S.invMode && (S.tab === 'items' || S.tab === 'cards' || S.tab === 'parts');
   const isOpen = (key) => !!S.openId && String(S.openId) === String(key);
   let rows, draw, sortKind = null, scores = null, ord = null;
   if (S.tab === 'items') {
-    ({ rows, scores } = fuzzyFilter(favKeep('items', 'items', d.items.filter((i) => matches({ rar: i.rarity, category: i.category, organization: i.organization, iconic: i.iconic ? '1' : '0' }, f))),
+    const effKeys = needEff ? effectKeysByRecord(d, 'items') : null;
+    ({ rows, scores } = fuzzyFilter(favKeep('items', 'items', d.items.filter((i) => matches({ rar: i.rarity, category: i.category, organization: i.organization, eff: effKeys?.get(i.id) || [], iconic: i.iconic ? '1' : '0' }, f))),
       q, itemSearchText));
     draw = (it, controls, o = {}) => itemRow(it, controls, { ...o, d, id: S.showIds ? it.id : null, openKey: `items:${it.id}`, open: isOpen(it.id), permalink: isOpen(it.id), share: permalinkPath('items', it.id), fav: { kind: 'items', id: it.id }, inv: showInv ? { id: it.id, name: it.name, kind: 'pockets', qty: inPockets(c, it.id) } : null });
     sortKind = 'items';
     ord = new Map(d.items.map((x, i) => [x, i + 1]));
   } else if (S.tab === 'cards') {
-    ({ rows, scores } = fuzzyFilter(favKeep('cards', 'cards', d.cards.filter((c) => matches({ rar: c.rarity, classes: c.classes, school: c.school, essence: c.essence, creation: c.creation, consumable: c.consumable ? '1' : '0', iconic: c.iconic ? '1' : '0' }, f))),
+    const effKeys = needEff ? effectKeysByRecord(d, 'cards') : null;
+    ({ rows, scores } = fuzzyFilter(favKeep('cards', 'cards', d.cards.filter((c) => matches({ rar: c.rarity, classes: c.classes, school: c.school, essence: c.essence, creation: c.creation, consumable: c.consumable ? '1' : '0', eff: effKeys?.get(c.id) || [], iconic: c.iconic ? '1' : '0' }, f))),
       q, cardSearchText));
     draw = (cd, controls, o = {}) => cardRow(cd, controls, { ...o, d, id: S.showIds ? cd.id : null, openKey: `cards:${cd.id}`, open: isOpen(cd.id), permalink: isOpen(cd.id), share: permalinkPath('cards', cd.id), fav: { kind: 'cards', id: cd.id }, inv: showInv ? { id: cd.id, name: cd.name, kind: 'repository', qty: inRepository(c, cd.id) } : null });
     sortKind = 'cards';
@@ -361,7 +428,7 @@ function collect(d, c) {
   } else {
     ({ rows, scores } = fuzzyFilter(favKeep('rules', 'rules', rulesRows(d).filter((r) => matches({ group: r.group, sub: r.sub, rar: r.rarity }, f))),
       q, ruleSearchText));
-    draw = (r, controls, o = {}) => ruleRow(r, { ...o, id: S.showIds ? r.dbId : null, openKey: `rules:${r.id}`, open: isOpen(r.id), permalink: isOpen(r.id), share: permalinkPath('rules', r.id), fav: { kind: 'rules', id: r.id } });
+    draw = (r, controls, o = {}) => ruleRow(r, { ...o, d, id: S.showIds ? r.dbId : null, openKey: `rules:${r.id}`, open: isOpen(r.id), permalink: isOpen(r.id), share: permalinkPath('rules', r.id), fav: { kind: 'rules', id: r.id } });
     sortKind = 'rules';
   }
   // При поиске первична точность совпадения, выбранная сортировка — вторична.
@@ -414,17 +481,17 @@ function appendMore(root, ctx) {
 
 export function render(ctx) {
   const d = ctx.data, cur = S.filters[S.tab] || {};
-  const multi = (k, title, options, values) => `<div class="db-multi">
+  const multi = (k, title, options, values, labels) => `<div class="db-multi">
         <div class="meta">${esc(title)}</div>
         <select data-add-k="${esc(k)}" aria-label="${esc(title)}"><option value="">+ добавить…</option>${options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>
-        <div class="db-multi-values">${normFilter(values).map((v) => `<button type="button" class="chip chip-filter" data-filter-del="${esc(k)}" data-value="${esc(v)}" title="Убрать значение">${esc(v)} ×</button>`).join('')}</div>
+        <div class="db-multi-values">${normFilter(values).map((v) => `<button type="button" class="chip chip-filter" data-filter-del="${esc(k)}" data-value="${esc(v)}" title="Убрать значение">${esc(labels?.get(v) || v)} ×</button>`).join('')}</div>
       </div>`;
   return `<div class="tabs db-tabs">${TABS.map(([id, t]) => `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}">${t}</button>`).join('')}</div>
     <select class="tabs-select" data-tab-select="1" aria-label="Раздел базы данных">${TABS.map(([id, t]) => `<option value="${id}"${S.tab === id ? ' selected' : ''}>${t}</option>`).join('')}</select>
     <div class="toolbar db-toolbar"><input type="search" data-k="q" placeholder="Поиск по названию и параметрам" title="Слова ищутся по названию, описанию и всем параметрам. Операторы: И/AND/&, ИЛИ/OR/|, НЕ/NOT/!, фраза в кавычках, скобки." value="${esc(S.q)}"><button type="button" class="inv-mode${S.invMode ? ' on' : ''}" data-inv-mode aria-pressed="${S.invMode}" title="Показывает счётчик в строках: предметы и детали — в хранилище, карты — в репозиторий">＋ В инвентарь</button><button type="button" class="filters-btn" data-filters-open aria-expanded="false" title="Открыть фильтры">Фильтры</button>${sortBar(S.tab)}
       <div class="db-filters" data-filters-panel>
         <div class="filters-head"><b>Фильтры</b><button type="button" class="x" data-filters-close title="Закрыть">✕</button></div>
-        ${filterDefs(d, S.tab).map((f) => multi(f.k, f.label, f.options, cur[f.k])).join('')}
+        ${filterDefs(d, S.tab).filter((f) => f.k !== 'eff' || f.options.length).map((f) => multi(f.k, f.label, f.options, cur[f.k], f.labels)).join('')}
         <label class="db-show-ids"><input type="checkbox" data-show-ids${S.showIds ? ' checked' : ''}> Показывать ID</label>
         <label class="db-show-ids"><input type="checkbox" data-fav-only${S.favOnly[S.tab] ? ' checked' : ''}> ★ Только избранное</label>
         <button type="button" class="filters-apply" data-filters-close>Готово</button>

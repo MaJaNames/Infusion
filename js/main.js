@@ -58,7 +58,7 @@ function isEditable(el) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable;
 }
 
-// «/» фокусирует поиск текущего раздела. Ctrl/Cmd+K открывает единую палитру (palette.js).
+// «/» фокусирует поиск текущего раздела. Ctrl/Cmd+K и Ctrl/Cmd+Shift+K открывают единую палитру (palette.js).
 function focusSearch() {
   const app = $('app');
   if (!app) return;

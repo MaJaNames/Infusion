@@ -95,6 +95,13 @@ export function searchPalette(d, query, c) {
   return rows.slice(0, MAX_RESULTS);
 }
 
+// Ctrl/Cmd+K перехватывают некоторые браузеры (открывают свой поиск), поэтому
+// палитра слушает и Ctrl/Cmd+Shift+K: оба сочетания делают одно и то же.
+export const paletteHotkey = (e) => {
+  if (!(e?.ctrlKey || e?.metaKey)) return false;
+  return String(e?.key || '').toLowerCase() === 'k';
+};
+
 // ===== DOM-палитра =====
 // installPalette вызывается один раз из main.js; в Node модуль остаётся без DOM.
 export function installPalette({ getData, getChar, navigate }) {
@@ -200,7 +207,7 @@ export function installPalette({ getData, getChar, navigate }) {
         <button type="button" class="x" data-palette-close title="Закрыть" aria-label="Закрыть">✕</button>
       </div>
       <div class="palette-list" data-palette-list role="listbox" aria-label="Результаты поиска"></div>
-      <div class="palette-foot"><span>↑↓ — выбор · Enter — открыть · Esc — закрыть</span><span class="palette-hint">Ctrl+K</span></div>`;
+      <div class="palette-foot"><span>↑↓ — выбор · Enter — открыть · Esc — закрыть</span><span class="palette-hint" title="Ctrl+K тоже работает, но некоторые браузеры перехватывают его для своего поиска.">Ctrl+Shift+K</span></div>`;
     input = panel.querySelector('.palette-q');
     list = panel.querySelector('[data-palette-list]');
     input.addEventListener('input', () => { state.q = input.value; state.index = 0; render(); });
@@ -221,8 +228,7 @@ export function installPalette({ getData, getChar, navigate }) {
   }
 
   addEventListener('keydown', (e) => {
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && String(e.key).toLowerCase() === 'k') {
+    if (paletteHotkey(e)) {
       e.preventDefault();
       if (state.open) close();
       else open();

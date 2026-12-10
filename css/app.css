@@ -182,7 +182,16 @@ table{border-collapse:collapse;width:100%}td,th{padding:.35rem .6rem;border-bott
 .rule-alias{margin:.4rem 0 0}
 .effect-link{color:var(--acc);text-decoration:underline dotted;text-underline-offset:2px}
 .effect-link:hover{text-decoration-style:solid}
-.chip.effect-chip{color:var(--acc);border-color:var(--acc);text-decoration:none}
+.chip.effect-chip{text-decoration:none}
+a.chip.effect-chip{color:var(--acc);border-color:var(--acc)}
+.row-eff{display:inline-flex;flex-wrap:wrap;gap:.2rem;margin-left:.4rem;vertical-align:middle}
+.row-eff .chip{font-size:.72rem;line-height:1.5;padding:0 .45rem}
+.chip.eff-more{color:var(--mute)}
+.effect-usage{margin-top:.7rem;padding-top:.55rem;border-top:1px dashed var(--line)}
+.effect-usage h4{margin:.1rem 0 .4rem;font-size:.95rem}
+.effect-usage-row+.effect-usage-row{margin-top:.5rem}
+.effect-usage-row .chips{margin:.3rem 0 0}
+.effect-usage-row .chip{max-width:22rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none}
 
 .inv-tools{display:flex;gap:.6rem;align-items:flex-end;flex-wrap:wrap;margin:.35rem 0 .6rem}
 .inv-tools .add{margin:0;flex:1 1 100%;min-width:0}

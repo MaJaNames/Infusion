@@ -15,8 +15,8 @@ import { permalinkPath, hashRoute, permalinkUrl } from '../js/core/links.js';
 import { canonId, legacyId, canonKey, legacyKey, padIds } from '../js/core/ids.js';
 import { collectEntries, describe, renderPage, renderLegacyRedirect, renderArchived } from '../tools/build-pages.mjs';
 import { rulesRows } from '../js/core/rules-rows.js';
-import { paletteEntries, paletteCommands, searchPalette } from '../js/core/palette.js';
-import { effectLinks } from '../js/core/effect-links.js';
+import { paletteEntries, paletteCommands, searchPalette, paletteHotkey } from '../js/core/palette.js';
+import { effectLinks, effectMentions, effectKey } from '../js/core/effect-links.js';
 import {
   backupFingerprint, clearGistConfig, createGistBackup, decideSync, gistConfigured,
   loadGistConfig, parseGistId, readGistBackup, saveGistConfig, updateGistBackup,
@@ -57,6 +57,17 @@ check('эффекты: ссылки экранируют разметку', effe
 check('эффекты: без базы эффектов остаётся обычный текст', effectLinks('Кровотечение', null) === 'Кровотечение');
 check('эффекты: ссылка только на целое слово', !effectLinks('Кровотечением', d).includes('effect-link')
   && effectLinks('«Кровотечение»', d).includes('href="#db/rules/effect-0x0001"'));
+const mentions = effectMentions(d);
+const bleedEffect = d.effects.find((e) => e.name === 'Кровотечение');
+const bleedUsage = mentions.byEffect.get(bleedEffect.id);
+check('эффекты: индекс упоминаний в обе стороны', mentions.itemEffects.get(bleedItem.id)?.some((e) => e.id === bleedEffect.id)
+  && bleedUsage.items.some((x) => x.id === bleedItem.id) && bleedUsage.items.length === 27 && bleedUsage.cards.length === 2,
+  `${bleedUsage.items.length}/${bleedUsage.cards.length}`);
+check('эффекты: чипы эффектов в свёрнутой строке', databases.itemRow(bleedItem, '', { d }).includes('class="row-eff"')
+  && databases.itemRow(bleedItem, '', { d }).includes('class="chip effect-chip"')
+  && databases.cardRow(fastCard, '', { d }).includes('class="row-eff"')
+  && databases.cardRow(fastCard, '', { d }).includes('Быстрое'));
+check('эффекты: нет эффектов — нет чипов', !databases.itemRow({ ...bleedItem, id: '0xffff', description: 'Без упоминаний' }, '', { d }).includes('row-eff'));
 
 const c = blankChar();
 Object.assign(c.stats, { strength: 5, dexterity: 9, intelligence: 7, will: 7, charisma: 3, perception: 9, technique: 6, luck: 7, constitution: 5 });
@@ -130,6 +141,9 @@ check('инвентарь: копируется только текущая вк
 const beastsText = character.inventoryText({ ...c, name: 'Тест', beasts: [d.beasts[0].id] }, d, 'beasts');
 check('инвентарь: вкладка Зверя копируется своим списком', beastsText.includes('СПОСОБНОСТИ ЗВЕРЯ') && beastsText.includes(d.beasts[0].name));
 // Единый поиск по сайту (палитра): чистые функции без DOM.
+check('палитра: Ctrl+K и Ctrl+Shift+K, но не голая «k»', paletteHotkey({ key: 'k', ctrlKey: true })
+  && paletteHotkey({ key: 'K', metaKey: true }) && paletteHotkey({ key: 'k', ctrlKey: true, shiftKey: true })
+  && !paletteHotkey({ key: 'k' }) && !paletteHotkey({ key: 'x', ctrlKey: true }));
 const paletteItem = d.items[0];
 const paletteFound = searchPalette(d, paletteItem.name, c);
 check('палитра: находит предмет и ведёт на его страницу', paletteFound.some((x) => x.route === `#db/items/${encodeURIComponent(String(paletteItem.id))}`));
@@ -351,6 +365,25 @@ dbRoot.onchange({ target: { dataset: { showIds: '' }, checked: true } });
 check('база предметов: ID из БД показываются по галочке', dbRes.innerHTML.includes('row-id')
   && d.items.some((i) => dbRes.innerHTML.includes(`ID ${i.id}`)));
 dbRoot.onchange({ target: { dataset: { showIds: '' }, checked: false } });
+
+// Индекс упоминаний: фильтр «Эффект» в адресе и обратные ссылки на странице эффекта.
+const bleedKey = effectKey(bleedEffect);
+databases.setRoute(`items?eff=${bleedKey}`);
+const bleedDb = databases.render(ctx);
+check('база: фильтр «Эффект» по адресу', bleedDb.includes('data-add-k="eff"')
+  && bleedDb.includes(`Найдено: ${bleedUsage.items.length}`) && bleedDb.includes(`Кровотечение ×`), bleedDb.match(/Найдено: [^<]*/)?.[0]);
+check('база: вариант фильтра без адреса не теряется', (() => {
+  dbRoot.onchange({ target: { dataset: { addK: 'eff' }, value: bleedKey } });
+  return dbRes.innerHTML.includes(`Найдено: ${bleedUsage.items.length}`) && dbRes.innerHTML.includes('Кровотечение');
+})());
+databases.setRoute(`cards?eff=${bleedKey}`);
+const bleedCards = databases.render(ctx);
+check('база карт: фильтр «Эффект» работает по механике', bleedCards.includes(`Найдено: ${bleedUsage.cards.length}`), bleedCards.match(/Найдено: [^<]*/)?.[0]);
+databases.setRoute('rules?group=Эффекты');
+const usageRules = databases.render(ctx);
+check('справочник: блок «Встречается в» и ссылки на записи', usageRules.includes('Встречается в')
+  && usageRules.includes(`?eff=${bleedKey}`) && usageRules.includes('#db/items/') && usageRules.includes('27 предметов'));
+databases.setRoute('items');
 
 // Нечёткий поиск: часть слова, опечатка и порядок по точности.
 check('fuzzy: часть слова, опечатка и отсутствие совпадений', fuzzyScore('рем', 'D.P.L Рем-перчатка') > 0 && fuzzyScore('перчатко', 'D.P.L Рем-перчатка') > 0 && fuzzyScore('xyz', 'D.P.L Рем-перчатка') === 0);
