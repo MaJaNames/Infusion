@@ -15,6 +15,10 @@ export function rulesRows(d) {
       detail: x.cost ? `${x.cost} ОС` : '', sortName: `${sub} ${String(x.cost || 0).padStart(2, '0')} ${x.name}`, description: x.description,
     });
   });
+  (d.effects || []).forEach((x) => rows.push({
+    id: `effect-${x.id}`, dbId: x.id, group: 'Эффекты', sub: x.category || 'Без категории', type: 'Эффект',
+    name: x.name, aliases: x.aliases || [], rarity: '', detail: x.has_value ? 'Со значением' : '', description: x.description,
+  }));
   d.beasts.forEach((x) => rows.push({ id: `beast-${x.id}`, dbId: x.id, group: 'Зверь', sub: x.group_name || 'Без группы', type: 'Зверь', name: x.name, rarity: x.rarity || '', detail: x.group_name || '', description: x.description, rc: RC[x.rarity] }));
   d.traits.forEach((x) => rows.push({ id: `trait-${x.id}`, dbId: x.id, group: 'Черта', sub: 'Черты', type: 'Черта', name: x.name, rarity: '', detail: '', description: x.description }));
   d.skills.forEach((x) => rows.push({ id: `skill-${x.id}`, dbId: x.id, group: 'Навыки', sub: d.statMap.get(x.stat)?.name || x.stat, type: 'Навык', name: x.name, rarity: x.rarity || '', detail: `${d.statMap.get(x.stat)?.name || x.stat} ${x.tier}`, description: x.description }));

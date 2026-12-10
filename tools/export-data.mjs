@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = process.env;
 const BASE = String(SUPABASE_URL || '').replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
 const H = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Range-Unit': 'items' };
-const ORDER = { items: 'id', cards: 'id', ranks: 'level', races: 'id', classes: 'name', stats: 'key', skills: 'id', abilities: 'id', beasts: 'id', traits: 'id', essences: 'id', subclasses: 'id', maneuvers: 'id', slots: 'tag', implant_combos: 'name' };
+const ORDER = { items: 'id', cards: 'id', ranks: 'level', races: 'id', classes: 'name', stats: 'key', skills: 'id', abilities: 'id', beasts: 'id', traits: 'id', essences: 'id', subclasses: 'id', maneuvers: 'id', effects: 'id', slots: 'tag', implant_combos: 'name' };
 async function table(t) {
   const rows = [];
   for (let from = 0; ; from += 1000) {

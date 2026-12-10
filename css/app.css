@@ -173,6 +173,13 @@ table{border-collapse:collapse;width:100%}td,th{padding:.35rem .6rem;border-bott
 .filters-backdrop:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.38)}
 .db-show-ids{display:inline-flex;align-items:center;gap:.45rem;padding:.35rem .55rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--mute);font-size:.88rem;cursor:pointer;width:fit-content;min-height:2.5rem}
 .db-show-ids input{width:auto;flex:0 0 auto;min-height:0}
+/* Видимые разделы справочника: те же фильтры group/sub, но без выдвижного листа. */
+.rule-nav{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin:.15rem 0 .55rem}
+.rule-nav .rule-chip{cursor:pointer;white-space:nowrap}
+.rule-nav .rule-chip.on{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
+.rule-nav .tabcount{font-size:.72rem;opacity:.75;margin-left:.15rem}
+.rule-sub-nav{padding-top:.45rem;border-top:1px dashed var(--line)}
+.rule-alias{margin:.4rem 0 0}
 
 .inv-tools{display:flex;gap:.6rem;align-items:flex-end;flex-wrap:wrap;margin:.35rem 0 .6rem}
 .inv-tools .add{margin:0;flex:1 1 100%;min-width:0}

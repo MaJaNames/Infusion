@@ -39,6 +39,12 @@ const rulesCount = rulesRows(d).length;
 let fail = 0;
 const check = (name, ok, info = '') => { if (!ok) fail++; console.log(`${ok ? 'ok ' : 'ОШИБКА'} ${name} ${info}`); };
 
+const effectRows = rulesRows(d).filter((r) => r.group === 'Эффекты');
+check('эффекты: 55 записей в снимке и карта ID', d.effects.length === 55 && d.effectMap.get(d.effects[0].id) === d.effects[0]);
+check('эффекты: пять категорий и признак значения', effectRows.length === 55 && new Set(effectRows.map((r) => r.sub)).size === 5
+  && effectRows.some((r) => r.name === 'Кровотечение' && r.detail === 'Со значением')
+  && effectRows.some((r) => r.name === 'Ожог' && !r.detail), `${effectRows.length}`);
+
 const c = blankChar();
 Object.assign(c.stats, { strength: 5, dexterity: 9, intelligence: 7, will: 7, charisma: 3, perception: 9, technique: 6, luck: 7, constitution: 5 });
 c.rank = 9;
@@ -123,6 +129,9 @@ check('палитра: репозиторий появляется у Новус
   && paletteCommands({ ...c, race: novusRace.id }, d).some((x) => x.title === 'Персонаж: репозиторий'));
 check('палитра: пустой запрос показывает команды', searchPalette(d, '', c).length > 0
   && searchPalette(d, '', c)[0].command === true);
+const fastEffect = d.effects.find((e) => e.name === 'Быстрое');
+check('палитра: эффект находится по синониму «Быстрый»', !!fastEffect
+  && searchPalette(d, 'Быстрый', c).some((x) => x.route === `#db/rules/${encodeURIComponent(`effect-${fastEffect.id}`)}`));
 // PWA: манифест, иконки и theme-color.
 const pwaManifest = JSON.parse(readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
 check('PWA: манифест с относительными адресами и иконками 192/512', pwaManifest.start_url === './' && pwaManifest.scope === './'
@@ -296,6 +305,20 @@ const rulesDb = databases.render(ctx);
 check('справочник: разделы «Константы», «Способности», «Зверь», «Черта», «Навыки»', ['Константы', 'Способности', 'Зверь', 'Черта', 'Навыки'].every((x) => rulesDb.includes(`>${x}<`)));
 check('справочник: подразделы «Ранги» и «Сущности»', rulesDb.includes('>Ранги<') && rulesDb.includes('>Сущности<'));
 check('справочник: фильтры, сортировка и бесконечная лента', rulesDb.includes('data-add-k="group"') && rulesDb.includes('data-add-k="sub"') && rulesDb.includes('data-sort="rules"') && rulesDb.includes('data-more="rules"') && rulesDb.includes('data-more-sentinel') && !rulesDb.includes('data-pager'));
+check('справочник: видимые разделы и счётчики', rulesDb.includes('data-rule-group="Эффекты"')
+  && rulesDb.includes('data-rule-group=""') && rulesDb.includes('Все разделы'));
+dbRoot.onclick({ target: { closest: (s) => (s === '[data-rule-group]' ? { dataset: { ruleGroup: 'Эффекты' } } : null) } });
+const effectsRules = databases.render(ctx);
+check('справочник: раздел «Эффекты» и подразделы', effectsRules.includes('data-rule-group="Эффекты"')
+  && effectsRules.includes('data-rule-sub="Числовые"') && effectsRules.includes(`Найдено: ${d.effects.length}`));
+dbRoot.onclick({ target: { closest: (s) => (s === '[data-rule-sub]' ? { dataset: { ruleSub: 'Числовые' } } : null) } });
+const numericRules = databases.render(ctx);
+const numericCount = d.effects.filter((e) => e.category === 'Числовые').length;
+check('справочник: подраздел «Числовые» фильтрует эффекты', numericRules.includes(`Найдено: ${numericCount}`), `${numericCount}`);
+dbRoot.onclick({ target: { closest: (s) => (s === '[data-rule-sub]' ? { dataset: { ruleSub: 'Предметы и карты' } } : null) } });
+const itemRules = databases.render(ctx);
+check('эффекты: синонимы показаны в строке', itemRules.includes('Также: Быстрый, Быстрая, Быстро'));
+dbRoot.onclick({ target: { closest: (s) => (s === '[data-rule-group]' ? { dataset: { ruleGroup: '' } } : null) } });
 dbRoot.onchange({ target: { dataset: { showIds: '' }, checked: true } });
 check('справочник: ID из БД показываются по галочке', dbRes.innerHTML.includes('row-id')
   && d.essences.some((e) => dbRes.innerHTML.includes(`ID ${e.id}`)));
@@ -639,6 +662,9 @@ check('пермалинки: абсолютный URL от базы', permalinkU
 const ogEntries = collectEntries(d);
 const ogPaths = ogEntries.map((e) => e.path);
 check('OG: страницы для предметов, карт и справочника', ogEntries.length === d.items.length + d.cards.length + rulesCount, ogEntries.length);
+const ogEffect = ogEntries.find((e) => e.kind === 'rules' && e.id === 'effect-0x0001');
+check('OG: страница эффекта с типом и описанием', !!ogEffect && ogEffect.type === 'Эффект'
+  && ogEffect.path === 'p/db/rules/effect-0x0001/' && ogEffect.description.includes('В конце вашего хода'));
 check('OG: пермалинки уникальны', new Set(ogPaths).size === ogPaths.length);
 const ogItem = ogEntries.find((e) => e.kind === 'items' && e.id === d.items[0].id);
 const ogHtml = renderPage(ogItem, { url: 'https://example.test/Infusion', basePath: '/Infusion/' });
@@ -1465,6 +1491,7 @@ const liveRows = {
 };
 let liveVersion = 'v1';
 let tableCalls = 0;
+let effectsMissing = false;
 globalThis.fetch = async (url) => {
   const value = String(url);
   if (value.startsWith('data/data.json')) {
@@ -1475,6 +1502,7 @@ globalThis.fetch = async (url) => {
   }
   const table = value.split('/rest/v1/')[1].split('?')[0];
   tableCalls += 1;
+  if (effectsMissing && table === 'effects') return { ok: false, status: 404, text: async () => 'таблицы нет' };
   return { ok: true, status: 200, json: async () => liveRows[table] || [] };
 };
 try {
@@ -1491,6 +1519,12 @@ try {
   liveVersion = 'v2';
   const freshLive = await loadData();
   check('источник: новая версия перезагружает таблицы', tableCalls > callsAfterFirst && freshLive.items[0].name === 'Онлайн');
+  effectsMissing = true;
+  liveVersion = 'v3';
+  const noEffects = await loadData();
+  check('источник: отсутствующая таблица effects не ломает онлайн-базу', noEffects.sourceMode === SOURCE_LIVE
+    && !noEffects.sourceFallback && Array.isArray(noEffects.effects) && noEffects.effects.length === 0);
+  effectsMissing = false;
   setSourcePreference(SOURCE_SNAPSHOT);
   const snapshot = await loadData({ force: true });
   check('источник: снимок читает data/data.json', snapshot.sourceMode === SOURCE_SNAPSHOT

@@ -62,6 +62,7 @@ export function paletteEntries(d) {
       sub: [row.type, row.sub].filter(Boolean).join(' · '),
       kind: row.type || 'Справочник',
       route: `#db/rules/${encodeURIComponent(String(row.id))}`,
+      alias: row.aliases?.length ? row.aliases.join(' ') : '',
       search: clip(ruleSearchText(row)),
     });
   }
@@ -76,6 +77,7 @@ export function paletteCommands(c, d) {
 
 const textOf = (entry) => [
   { text: entry.title, weight: 1 },
+  { text: entry.alias || '', weight: 0.9 },
   { text: entry.sub || '', weight: 0.6 },
   { text: entry.search || '', weight: 0.3 },
 ];

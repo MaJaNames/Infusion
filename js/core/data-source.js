@@ -19,9 +19,13 @@ const RETRY_BASE_MS = 700;
 const ORDER = {
   items: 'id', cards: 'id', ranks: 'level', races: 'id', classes: 'name', stats: 'key',
   skills: 'id', abilities: 'id', beasts: 'id', traits: 'id', essences: 'id',
-  subclasses: 'id', maneuvers: 'id',
+  subclasses: 'id', maneuvers: 'id', effects: 'id',
   slots: 'tag', implant_combos: 'name',
 };
+
+// Новые таблицы могут появиться на сервере позже кода: пока их нет,
+// PostgREST отвечает 404, и это не должно ломать загрузку всей базы.
+const OPTIONAL_TABLES = new Set(['effects']);
 
 // Если localStorage недоступен, выбор всё равно работает до перезагрузки страницы.
 let memorySource = null;
@@ -88,6 +92,7 @@ async function request(path) {
       });
       if (!res.ok) {
         const err = new Error(`Supabase ${res.status}`);
+        err.status = res.status;
         err.retryable = isRetryable(res.status);
         throw err;
       }
@@ -124,7 +129,14 @@ async function fetchTable(name) {
       limit: String(PAGE_SIZE),
       offset: String(page * PAGE_SIZE),
     });
-    const part = await request(`${name}?${query.toString()}`);
+    let part;
+    try {
+      part = await request(`${name}?${query.toString()}`);
+    } catch (e) {
+      // Таблицы ещё нет на сервере: считаем её пустой, остальные ошибки не скрываем.
+      if (OPTIONAL_TABLES.has(name) && e?.status === 404) return [];
+      throw e;
+    }
     rows.push(...part);
     if (part.length < PAGE_SIZE) return rows;
   }

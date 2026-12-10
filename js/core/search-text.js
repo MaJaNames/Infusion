@@ -80,6 +80,6 @@ export function partSearchText(p) {
 
 export function ruleSearchText(r) {
   if (!r) return '';
-  return [r.name, r.sortName, r.description, r.detail, r.group, r.sub, r.type, r.rarity, r.dbId]
+  return [r.name, r.sortName, r.aliases?.length ? joinList(r.aliases) : '', r.description, r.detail, r.group, r.sub, r.type, r.rarity, r.dbId]
     .filter(Boolean).join(' ');
 }
