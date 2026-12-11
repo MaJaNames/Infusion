@@ -73,6 +73,7 @@ const graph = new GraphView(graphHost, {
   onContextMenu: (event, target) => showContextMenu(event, target),
   onPinChange: handlePinChange,
   onLayout: scheduleLayoutSave,
+  onFocusChange: () => updateBanner(),
   onSettled: () => {
     if (pendingFit) {
       pendingFit = false;
@@ -381,9 +382,11 @@ function contextMenuItems(target) {
     ];
   }
   if (target.kind === 'link') {
-    if (!graphData.links.some((item) => item.id === target.id)) return [];
+    const link = graphData.links.find((item) => item.id === target.id);
+    if (!link) return [];
     return [
       { act: 'open', label: 'Открыть связь' },
+      { act: 'directed', label: link.directed ? 'Сделать взаимной — убрать стрелку' : 'Сделать направленной — поставить стрелку' },
       { act: 'reverse', label: 'Поменять направление' },
       { act: 'focus', label: 'Показать на карте' },
       { sep: true },
@@ -444,6 +447,7 @@ function handleContextMenuAction(act, target) {
     const link = graphData.links.find((item) => item.id === target.id);
     if (!link) return;
     if (act === 'open') return selectLink(link.id);
+    if (act === 'directed') return toggleDirected(link);
     if (act === 'reverse') return reverseLink(link);
     if (act === 'focus') return graph.focusNode(link.source);
     if (act === 'delete') return deleteLink(link.id);
@@ -954,9 +958,15 @@ function selectNode(id, { focus = false } = {}) {
   if (!byId(id)) return;
   selected = { kind: 'node', id };
   graph.setSelection('node', id);
+  // Клик по ноде показывает её связи: всё остальное прячется, камера
+  // вписывает окружность. В режиме связи фокус снимается — иначе выбор
+  // второй ноды скрыл бы кандидатов.
+  let fitted = false;
+  if (linkMode) graph.setFocus(null);
+  else fitted = graph.setFocus(id);
   renderSidebar();
   openPanel();
-  if (focus) graph.focusNode(id);
+  if (focus && !fitted) graph.focusNode(id);
 }
 
 function selectLink(id) {
@@ -970,6 +980,7 @@ function selectLink(id) {
 function clearSelection() {
   selected = { kind: null, id: null };
   graph.setSelection(null, null);
+  graph.setFocus(null);
   renderSidebar();
   closePanel();
 }
@@ -997,6 +1008,7 @@ function startLinkMode(sourceId = null) {
   const source = sourceId ? byId(sourceId) : null;
   if (sourceId && !source) return;
   linkMode = { source: sourceId || null };
+  graph.setFocus(null);
   updateLinkModeUi();
   if (source) selectNode(sourceId);
 }
@@ -1012,21 +1024,37 @@ function updateLinkModeUi() {
   $('#btn-link')?.classList.toggle('on', active);
   $('#btn-link')?.setAttribute('aria-pressed', String(active));
   graphHost.classList.toggle('linking', active);
+  updateBanner();
+}
 
+// Баннер над картой. Режим связи важнее фокуса по ноде: на время выбора
+// второй ноды фокус снимается, иначе кандидаты были бы спрятаны.
+function updateBanner() {
   const banner = $('#mode-banner');
   if (!banner) return;
-  if (!active) {
-    banner.hidden = true;
-    banner.innerHTML = '';
+  if (linkMode) {
+    const source = linkMode.source ? byId(linkMode.source) : null;
+    banner.hidden = false;
+    banner.innerHTML = `
+      <span class="banner-icon">${source ? '2' : '1'}</span>
+      <span>${source ? `Соединяем с «${esc(source.label)}» — выберите вторую ноду` : 'Выберите первую ноду'}</span>
+      <button type="button" class="btn small" data-cancel-link>Отмена</button>`;
+    banner.querySelector('[data-cancel-link]')?.addEventListener('click', cancelLinkMode);
     return;
   }
-  const source = linkMode.source ? byId(linkMode.source) : null;
-  banner.hidden = false;
-  banner.innerHTML = `
-    <span class="banner-icon">${source ? '2' : '1'}</span>
-    <span>${source ? `Соединяем с «${esc(source.label)}» — выберите вторую ноду` : 'Выберите первую ноду'}</span>
-    <button type="button" class="btn small" data-cancel-link>Отмена</button>`;
-  banner.querySelector('[data-cancel-link]')?.addEventListener('click', cancelLinkMode);
+  const focused = graph.focus ? byId(graph.focus) : null;
+  if (focused) {
+    const count = graphData.links.filter((link) => link.source === focused.id || link.target === focused.id).length;
+    banner.hidden = false;
+    banner.innerHTML = `
+      <span class="banner-icon">◎</span>
+      <span>Связи «${esc(focused.label || 'Без имени')}»: ${count} — остальные ноды скрыты</span>
+      <button type="button" class="btn small" data-show-all>Показать все</button>`;
+    banner.querySelector('[data-show-all]')?.addEventListener('click', () => graph.setFocus(null));
+    return;
+  }
+  banner.hidden = true;
+  banner.innerHTML = '';
 }
 
 function handleNodeClick(id) {
@@ -1084,6 +1112,15 @@ function reverseLink(link) {
   markDirty();
   graph.refresh();
   // Карточка ноды тоже показывает направление стрелок — обновляем и её.
+  if (selected.kind) renderSidebar();
+}
+
+// Направление связи. Стрелка ставится и снимается из карточки связи и из
+// контекстного меню; новые связи по умолчанию взаимные.
+function toggleDirected(link) {
+  link.directed = !link.directed;
+  markDirty();
+  graph.refresh();
   if (selected.kind) renderSidebar();
 }
 
@@ -1163,6 +1200,7 @@ function applyGraph(next, { fit = false } = {}) {
   graph.setMentions(ui.mentions);
   graph.setEdgeLabels(ui.edgeLabels);
   graph.setSelection(null, null);
+  graph.setFocus(null);
   persistNow();
   renderSidebar();
   updateEmptyState();

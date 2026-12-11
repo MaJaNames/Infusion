@@ -114,7 +114,9 @@ export function newNode({ label = 'Новый персонаж', group = 'acquai
   };
 }
 
-export function newLink({ source, target, label = '', tone = 'neutral', directed = true } = {}) {
+// Новое соединение по умолчанию взаимное (без стрелки): направление нужно
+// явно включить в карточке связи или в контекстном меню.
+export function newLink({ source, target, label = '', tone = 'neutral', directed = false } = {}) {
   return {
     id: uid('l'),
     source,
@@ -413,32 +415,32 @@ export function sampleGraph() {
     links: [],
     updatedAt: Date.now(),
   };
-  const add = (source, target, label, tone, directed = true) => {
+  const add = (source, target, label, tone, directed = false) => {
     graph.links.push(newLink({ source, target, label, tone, directed }));
   };
   add('me', 'partner', 'напарники', 'positive', false);
-  // Две стрелки между одной парой: разные отношения не сливаются в одну линию.
-  add('partner', 'me', 'прикрывает', 'positive');
-  add('me', 'client', 'берёт заказы', 'work');
-  add('me', 'medic', 'лечится', 'neutral');
-  add('me', 'org_chr', 'избегает', 'negative');
+  // Две связи между одной парой: разные отношения не сливаются в одну линию.
+  add('partner', 'me', 'прикрывает', 'positive', true);
+  add('me', 'client', 'берёт заказы', 'work', true);
+  add('me', 'medic', 'лечится', 'neutral', true);
+  add('me', 'org_chr', 'избегает', 'negative', true);
   add('me', 'contact', 'связной', 'work');
-  add('me', 'mentor', 'учит', 'positive');
+  add('me', 'mentor', 'учит', 'positive', true);
   // Связи с центром показывают принадлежность к фракции.
-  add('medic', 'org_chr', 'работает на', 'work');
+  add('medic', 'org_chr', 'работает на', 'work', true);
   add('contact', 'org_chr', 'передаёт', 'work');
-  add('dealer', 'org_chr', 'подчинён', 'work');
-  add('partner', 'org_gra', 'нанимает', 'work');
+  add('dealer', 'org_chr', 'подчинён', 'work', true);
+  add('partner', 'org_gra', 'нанимает', 'work', true);
   add('fixer', 'org_gra', 'связан с', 'work');
-  add('client', 'org_ix', 'работает на', 'work');
-  add('guard', 'org_hills', 'подчинён', 'work');
-  add('informant', 'org_hills', 'подчинён', 'work');
-  add('rival', 'org_hounds', 'нанят', 'work');
+  add('client', 'org_ix', 'работает на', 'work', true);
+  add('guard', 'org_hills', 'подчинён', 'work', true);
+  add('informant', 'org_hills', 'подчинён', 'work', true);
+  add('rival', 'org_hounds', 'нанят', 'work', true);
   add('mentor', 'org_atsu', 'сотрудничает', 'work');
   add('org_gra', 'org_hills', 'соперничество', 'negative');
   add('org_atsu', 'org_ix', 'контракт', 'work');
   add('partner', 'rival', 'конфликт', 'negative');
-  add('rival', 'lost', 'нанял', 'negative');
+  add('rival', 'lost', 'нанял', 'negative', true);
   add('fixer', 'guard', 'переговоры', 'neutral');
   return normalizeGraph(graph);
 }

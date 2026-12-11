@@ -481,13 +481,26 @@ code {
 .t-work { --tc: var(--r); }
 .t-family { --tc: var(--l); }
 .t-other { --tc: var(--e); }
-.marker { stroke: var(--node-stroke); stroke-width: 1.3; stroke-linejoin: round; }
-.marker-positive { fill: var(--u); }
-.marker-neutral { fill: var(--c); }
-.marker-negative { fill: var(--k); }
-.marker-work { fill: var(--r); }
-.marker-family { fill: var(--l); }
-.marker-other { fill: var(--e); }
+/* Наконечник стрелки живёт в отдельном слое над линиями: маркер на самой
+   линии перекрывался соседними связями и сливался с ней по цвету. Кайма —
+   тот же тон, но темнее, поэтому стрелка читается и на линии, и на фоне. */
+.link-arrow {
+  display: none;
+  fill: var(--tc, var(--c));
+  stroke: color-mix(in srgb, var(--tc, var(--c)) 42%, #000);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.link-arrow.on { display: block; }
+.link-arrow.hidden { display: none; }
+.link-arrow.dim { opacity: .14; }
+.link-arrow.hover { stroke-width: 3.8; }
+.link-arrow.sel {
+  stroke-width: 3.4;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tc, var(--c)) 70%, transparent));
+}
 
 .g-self { --nc: var(--self); }
 .g-ally { --nc: var(--ally); }

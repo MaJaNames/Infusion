@@ -1,14 +1,30 @@
 // Лёгкий SVG-граф без внешних библиотек: силовая раскладка, панорамирование,
 // масштаб, перетаскивание узлов, поиск и пунктирные связи из [[упоминаний]].
 
-import { TONES, VIEW_KEY, mentionPairs, factionPalette, normFaction } from './store.js';
+import { VIEW_KEY, mentionPairs, factionPalette, normFaction } from './store.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const TONE_IDS = TONES.map((tone) => tone.id);
 const MIN_ZOOM = 0.12;
 const MAX_ZOOM = 3.2;
+// Наконечник стрелки рисуется отдельным слоем поверх линий: маркер на самой
+// линии перекрывался соседними связями и тонул в их цвете.
+const ARROW_LEN = 13;
+const ARROW_HALF = 6.2;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const round = (value) => Math.round(value * 10) / 10;
+
+// Треугольник наконечника: вершина в точке конца линии, основание — назад
+// по направлению касательной кривой в этой точке.
+function arrowPath(tipX, tipY, dirX, dirY) {
+  const length = Math.hypot(dirX, dirY) || 1;
+  const ux = dirX / length;
+  const uy = dirY / length;
+  const baseX = tipX - ux * ARROW_LEN;
+  const baseY = tipY - uy * ARROW_LEN;
+  const wingX = -uy * ARROW_HALF;
+  const wingY = ux * ARROW_HALF;
+  return `M${round(tipX)},${round(tipY)} L${round(baseX + wingX)},${round(baseY + wingY)} L${round(baseX - wingX)},${round(baseY - wingY)} Z`;
+}
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(NS, tag);
@@ -133,9 +149,14 @@ export class GraphView {
     this.clusters = [];
     this.clusterKey = '';
     this.linkEls = new Map();
+    this.arrowEls = new Map();
     this.view = { x: 0, y: 0, k: 1 };
     this.query = '';
     this.hidden = new Set();
+    // Фокус на ноде: видны только она и её прямые связи. Камера запоминается,
+    // чтобы снятие фокуса вернуло прежний вид.
+    this.focus = null;
+    this.focusPrevView = null;
     this.selected = { kind: null, id: null };
     this.showMentions = true;
     this.edgeLabels = false;
@@ -176,22 +197,6 @@ export class GraphView {
     const pattern = el('pattern', { id: 'dot-grid', width: 30, height: 30, patternUnits: 'userSpaceOnUse' });
     pattern.appendChild(el('circle', { cx: 1, cy: 1, r: 1.4, class: 'grid-dot' }));
     defs.appendChild(pattern);
-
-    for (const tone of TONE_IDS) {
-      const marker = el('marker', {
-        id: `arrow-${tone}`,
-        viewBox: '0 -7 14 14',
-        refX: 12,
-        refY: 0,
-        markerWidth: 9,
-        markerHeight: 9,
-        orient: 'auto-start-reverse',
-        markerUnits: 'userSpaceOnUse',
-      });
-      marker.appendChild(el('path', { d: 'M0,-6 L12,0 L0,6 Z', class: `marker marker-${tone}` }));
-      defs.appendChild(marker);
-    }
-
     this.svg.appendChild(defs);
 
     this.viewport = el('g', { class: 'viewport' });
@@ -201,8 +206,11 @@ export class GraphView {
     this.clusterLayer = el('g', { class: 'clusters' });
     this.mentionLayer = el('g', { class: 'mentions' });
     this.linkLayer = el('g', { class: 'links' });
+    // Наконечники стрелок — над всеми линиями, но под нодами: так их не
+    // перекрывает ни одна другая связь, а кружок и подпись ноды не страдают.
+    this.arrowLayer = el('g', { class: 'arrows' });
     this.nodeLayer = el('g', { class: 'nodes' });
-    this.viewport.append(this.grid, this.clusterLayer, this.mentionLayer, this.linkLayer, this.nodeLayer);
+    this.viewport.append(this.grid, this.clusterLayer, this.mentionLayer, this.linkLayer, this.arrowLayer, this.nodeLayer);
     this.svg.appendChild(this.viewport);
 
     this.host.prepend(this.svg);
@@ -266,10 +274,17 @@ export class GraphView {
   refresh() {
     if (!this.data) return;
     this.buildSim();
-    for (const layer of [this.clusterLayer, this.mentionLayer, this.linkLayer, this.nodeLayer]) layer.replaceChildren();
+    // Нода фокуса могли удалить или заменить карту целиком.
+    if (this.focus && !this.data.nodes.some((node) => node.id === this.focus)) {
+      this.focus = null;
+      this.focusPrevView = null;
+      this.cbs.onFocusChange?.(this.focus);
+    }
+    for (const layer of [this.clusterLayer, this.mentionLayer, this.linkLayer, this.arrowLayer, this.nodeLayer]) layer.replaceChildren();
     this.nodeEls.clear();
     this.clusterEls.clear();
     this.linkEls.clear();
+    this.arrowEls.clear();
 
     const byId = new Map(this.data.nodes.map((node) => [node.id, node]));
 
@@ -296,7 +311,9 @@ export class GraphView {
       if (!source || !target) continue;
       const entry = this.createLink(link, bends.get(link.id) || 0);
       this.linkLayer.appendChild(entry.group);
+      this.arrowLayer.appendChild(entry.arrow);
       this.linkEls.set(link.id, entry);
+      this.arrowEls.set(link.id, entry.arrow);
     }
 
     for (const node of this.data.nodes) {
@@ -327,9 +344,12 @@ export class GraphView {
       const sim = this.sim.get(node.id);
       if (sim) sim.r = this.radiusOf(node, sim.degree);
     }
+    const focusIds = this.focusNeighbors();
     const points = this.data.nodes
       .map((node) => ({ node, sim: this.sim.get(node.id) }))
-      .filter((item) => item.sim && Number.isFinite(item.sim.x) && !this.hidden.has(item.node.group));
+      .filter((item) => item.sim && Number.isFinite(item.sim.x)
+        && !this.hidden.has(item.node.group)
+        && (!focusIds || focusIds.has(item.node.id)));
     if (!points.length) {
       this.clusters = [];
       return;
@@ -525,10 +545,9 @@ export class GraphView {
   createLink(link, bend = 0) {
     const group = el('g', { class: `link t-${link.tone}${link.directed ? ' directed' : ''}`, 'data-id': link.id });
     const hit = el('path', { class: 'link-hit' });
-    const line = el('path', {
-      class: 'link-line',
-      ...(link.directed ? { 'marker-end': `url(#arrow-${link.tone})` } : {}),
-    });
+    const line = el('path', { class: 'link-line' });
+    const arrow = el('path', { class: `link-arrow t-${link.tone}`, 'data-id': link.id });
+    if (link.directed) arrow.classList.add('on');
     const label = el('text', { class: 'link-label', 'text-anchor': 'middle' });
     if (link.label) label.textContent = link.label;
     group.append(hit, line, label);
@@ -538,7 +557,11 @@ export class GraphView {
       event.stopPropagation();
       this.cbs.onLinkClick?.(link.id);
     });
-    return { group, hit, line, label, link, bend };
+    // Наконечник лежит в другом слое, поэтому подсветка наведения
+    // пробрасывается вручную — иначе стрелка не реагирует на ховер линии.
+    group.addEventListener('pointerenter', () => arrow.classList.add('hover'));
+    group.addEventListener('pointerleave', () => arrow.classList.remove('hover'));
+    return { group, hit, line, label, arrow, link, bend };
   }
 
   /* ---------- отрисовка ---------- */
@@ -593,8 +616,10 @@ export class GraphView {
       const uy = dy / distance;
       const x1 = source.x + ux * (source.r + 2);
       const y1 = source.y + uy * (source.r + 2);
-      const x2 = target.x - ux * (entry.link.directed ? target.r + 10 : target.r + 2);
-      const y2 = target.y - uy * (entry.link.directed ? target.r + 10 : target.r + 2);
+      // Линия подходит к ноде с одинаковым зазором: у направленной связи
+      // наконечник длиной ARROW_LEN растёт наружу от вершины конца линии.
+      const x2 = target.x - ux * (target.r + 2);
+      const y2 = target.y - uy * (target.r + 2);
       // Нормаль к направлению связи; по ней смещается управляющая точка дуги.
       const nx = -uy;
       const ny = ux;
@@ -604,6 +629,16 @@ export class GraphView {
       const path = `M${round(x1)},${round(y1)} Q${round(cx)},${round(cy)} ${round(x2)},${round(y2)}`;
       entry.line.setAttribute('d', path);
       entry.hit.setAttribute('d', path);
+      // Касательная к кривой в точке t = 1: от управляющей точки к концу.
+      if (entry.arrow) {
+        let dirX = x2 - cx;
+        let dirY = y2 - cy;
+        if (Math.hypot(dirX, dirY) < 0.001) {
+          dirX = x2 - x1;
+          dirY = y2 - y1;
+        }
+        entry.arrow.setAttribute('d', arrowPath(x2, y2, dirX, dirY));
+      }
       // Точка кривой при t = 0.5: (P0 + 2·C + P2) / 4.
       entry.label.setAttribute('x', round((x1 + x2) / 2 + nx * bend / 2));
       entry.label.setAttribute('y', round((y1 + y2) / 2 + ny * bend / 2) - 5);
@@ -660,15 +695,57 @@ export class GraphView {
     return haystack.includes(this.query);
   }
 
+  // Фокус: видны только сама нода и те связи, которые к ней ведут.
+  // Скрытые фокусом ноды не участвуют в блибах и не попадают во «Вписать».
+  focusNeighbors() {
+    if (!this.focus) return null;
+    const ids = new Set([this.focus]);
+    for (const link of this.data.links) {
+      if (link.source === this.focus) ids.add(link.target);
+      if (link.target === this.focus) ids.add(link.source);
+    }
+    return ids;
+  }
+
+  setFocus(id) {
+    const next = id && this.data.nodes.some((node) => node.id === id) ? id : null;
+    if (next === this.focus) return false;
+    const had = this.focus;
+    this.focus = next;
+    this.applyFilter();
+    this.renderPositions();
+    this.cbs.onFocusChange?.(this.focus);
+    if (next) {
+      const linked = this.data.links.some((link) => link.source === next || link.target === next);
+      // Камера вписывает окружность ноды только если там вообще есть что
+      // смотреть; иначе клик по одиночной ноде приближал бы пустой экран.
+      if (linked) {
+        if (!had) this.focusPrevView = { ...this.view };
+        this.fit();
+      }
+      return linked;
+    }
+    if (had && this.focusPrevView) {
+      this.view = { ...this.focusPrevView };
+      this.focusPrevView = null;
+      this.applyView();
+      this.saveView();
+    }
+    return false;
+  }
+
   applyFilter() {
     const hiddenGroups = this.hidden;
     const resolve = (id) => this.data.nodes.find((node) => node.id === id);
     const hiddenEnd = (item) => !item || hiddenGroups.has(item.group);
+    const focusIds = this.focusNeighbors();
+    const focusNodeOff = (id) => Boolean(focusIds) && !focusIds.has(id);
+    const focusLinkOff = (link) => Boolean(focusIds) && link.source !== this.focus && link.target !== this.focus;
 
     for (const node of this.data.nodes) {
       const element = this.nodeEls.get(node.id);
       if (!element) continue;
-      const hidden = hiddenGroups.has(node.group);
+      const hidden = hiddenGroups.has(node.group) || focusNodeOff(node.id);
       const hit = Boolean(this.query) && this.matches(node);
       element.classList.toggle('hidden', hidden);
       element.classList.toggle('dim', Boolean(this.query) && !hit);
@@ -678,16 +755,22 @@ export class GraphView {
     for (const entry of this.linkEls.values()) {
       const source = resolve(entry.link.source);
       const target = resolve(entry.link.target);
-      const hidden = hiddenEnd(source) || hiddenEnd(target);
+      const hidden = hiddenEnd(source) || hiddenEnd(target) || focusLinkOff(entry.link);
       const dim = Boolean(this.query) && !(this.matches(source) || this.matches(target));
       entry.group.classList.toggle('hidden', hidden);
       entry.group.classList.toggle('dim', dim);
+      const arrow = this.arrowEls.get(entry.link.id);
+      if (arrow) {
+        arrow.classList.toggle('hidden', hidden);
+        arrow.classList.toggle('dim', dim);
+      }
     }
 
     for (const line of [...this.mentionLayer.children]) {
       const source = resolve(line.dataset.source);
       const target = resolve(line.dataset.target);
-      const hidden = hiddenEnd(source) || hiddenEnd(target);
+      const hidden = hiddenEnd(source) || hiddenEnd(target)
+        || focusLinkOff({ source: line.dataset.source, target: line.dataset.target });
       const dim = Boolean(this.query) && !(this.matches(source) || this.matches(target));
       line.classList.toggle('hidden', hidden);
       line.classList.toggle('dim', dim);
@@ -716,7 +799,9 @@ export class GraphView {
       element.classList.toggle('sel', this.selected.kind === 'node' && this.selected.id === id);
     }
     for (const [id, entry] of this.linkEls) {
-      entry.group.classList.toggle('sel', this.selected.kind === 'link' && this.selected.id === id);
+      const on = this.selected.kind === 'link' && this.selected.id === id;
+      entry.group.classList.toggle('sel', on);
+      this.arrowEls.get(id)?.classList.toggle('sel', on);
     }
   }
 
@@ -1165,7 +1250,10 @@ export class GraphView {
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
+    const focusIds = this.focusNeighbors();
     for (const node of this.data.nodes) {
+      if (this.hidden.has(node.group)) continue;
+      if (focusIds && !focusIds.has(node.id)) continue;
       const sim = this.sim.get(node.id);
       if (!sim) continue;
       minX = Math.min(minX, sim.x - sim.r - 20);

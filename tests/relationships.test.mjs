@@ -103,7 +103,22 @@ const noFaction = normalizeGraph({ nodes: [{ id: 'a', label: 'Аки', faction: 
 check('импорт «Без Фракции» даёт пустую фракцию', noFaction.nodes[0].faction === '');
 check('палитра не знает «Без Фракции»', !factionPalette([{ faction: 'Без Фракции' }]).size);
 const link = newLink({ source: 'a', target: 'b', tone: 'нечто' });
-check('newLink чинит тон', link.tone === 'neutral' && link.directed === true);
+check('newLink чинит тон', link.tone === 'neutral');
+check('новая связь по умолчанию взаимная (без стрелки)', link.directed === false);
+check('newLink ставит стрелку по явному запросу', newLink({ source: 'a', target: 'b', directed: true }).directed === true);
+const keptDirection = normalizeGraph({
+  nodes: [{ id: 'a', label: 'Аки' }, { id: 'b', label: 'Мира' }],
+  links: [
+    { id: 'd1', source: 'a', target: 'b', directed: true },
+    { id: 'd2', source: 'a', target: 'b', directed: false },
+    { id: 'd3', source: 'a', target: 'b' },
+  ],
+});
+check('направление сохранённых связей не переписывается',
+  keptDirection.links.find((l) => l.id === 'd1')?.directed === true
+  && keptDirection.links.find((l) => l.id === 'd2')?.directed === false
+  && keptDirection.links.find((l) => l.id === 'd3')?.directed === true,
+  JSON.stringify(keptDirection.links.map((l) => l.directed)));
 
 const mem = new Map();
 const storage = {
@@ -120,6 +135,9 @@ const sample = sampleGraph();
 check('пример собирается', sample.nodes.length === 18 && sample.links.length === 22, `${sample.nodes.length}/${sample.links.length}`);
 check('позиции примера не закреплены', sample.nodes.every((node) => node.fixed === false));
 check('пример показывает две стрелки между одной парой', linksBetween(sample, 'me', 'partner').length === 2);
+check('в примере есть и направленные, и взаимные связи',
+  sample.links.some((l) => l.directed) && sample.links.some((l) => !l.directed),
+  JSON.stringify(sample.links.map((l) => l.directed)));
 check('пример показывает связь с организацией и связь с человеком внутри', sample.links.some((l) => l.source === 'me' && l.target === 'org_chr') && sample.links.some((l) => l.source === 'me' && l.target === 'medic'));
 check('пример содержит мёртвого и упоминания', sample.nodes.some((n) => n.dead) && mentionPairs(sample).length === 3, JSON.stringify(mentionPairs(sample)));
 check('организации в примере — обычные ноды-центры', sample.nodes.filter((n) => n.group === CENTER_GROUP).length === 6 && sample.zones === undefined);
