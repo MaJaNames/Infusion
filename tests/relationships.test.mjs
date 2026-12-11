@@ -2,7 +2,7 @@
 import {
   GROUPS, blankGraph, newNode, newLink, normalizeGraph, exportGraph, serializeGraph, parseGraph,
   extractMentions, mentionPairs, loadGraph, saveGraph, sampleGraph, graphStats, linksBetween,
-  CENTER_GROUP, FACTION_COLORS, factionPalette, normFaction, LS_KEY,
+  CENTER_GROUP, FACTION_COLORS, factionPalette, normFaction, LS_KEY, obscureLabel,
 } from '../RelationshipView/store.js';
 
 let fail = 0;
@@ -149,6 +149,25 @@ check('экспорт примера — копия, а не ссылки', expo
 
 const empty = blankGraph();
 check('пустая карта валидна', normalizeGraph(empty).nodes.length === 0);
+
+// Скрытое имя: блоки той же длины, что и настоящее имя.
+check('obscureLabel закрывает имя блоками той же длины', obscureLabel('Кира Вельт') === '████ █████', JSON.stringify(obscureLabel('Кира Вельт')));
+check('obscureLabel сохраняет пробелы и пустую строку', obscureLabel('а б') === '█ █' && obscureLabel('') === '' && obscureLabel(null) === '');
+
+// Знание направленное: у каждого узла свой список «не знаю имени».
+const know = normalizeGraph({
+  nodes: [
+    { id: 'a', label: 'Аки', unknownNames: ['b', 'b', 'a', 'нет-такого', 5] },
+    { id: 'b', label: 'Мира' },
+  ],
+  links: [],
+});
+check('unknownNames: дубли, самоссылка и мусор выкинуты', JSON.stringify(know.nodes[0].unknownNames) === '["b"]', JSON.stringify(know.nodes[0].unknownNames));
+check('unknownNames по умолчанию — пустой список', Array.isArray(know.nodes[1].unknownNames) && know.nodes[1].unknownNames.length === 0);
+check('список неизвестных имён не перетекает соседнему узлу', JSON.stringify(know.nodes.map((n) => n.unknownNames)) === '[["b"],[]]');
+check('JSON-круг сохраняет unknownNames', parseGraph(serializeGraph(know)).nodes[0].unknownNames[0] === 'b');
+check('newNode знает всех', newNode({}).unknownNames.length === 0);
+check('пример не прячет имён', sampleGraph().nodes.every((node) => !Array.isArray(node.unknownNames) || node.unknownNames.length === 0));
 
 console.log(fail ? `\n${fail} ошибок` : '\nВсе проверки карты связей пройдены');
 process.exit(fail ? 1 : 0);

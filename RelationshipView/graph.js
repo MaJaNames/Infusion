@@ -1,7 +1,7 @@
 // Лёгкий SVG-граф без внешних библиотек: силовая раскладка, панорамирование,
 // масштаб, перетаскивание узлов, поиск и пунктирные связи из [[упоминаний]].
 
-import { VIEW_KEY, mentionPairs, factionPalette, normFaction } from './store.js';
+import { VIEW_KEY, mentionPairs, factionPalette, normFaction, obscureLabel } from './store.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const MIN_ZOOM = 0.12;
@@ -157,6 +157,9 @@ export class GraphView {
     // чтобы снятие фокуса вернуло прежний вид.
     this.focus = null;
     this.focusPrevView = null;
+    // Взгляд от лица персонажа: id наблюдателя, чей список «не знаю имени»
+    // прячет подписи других нод. null — собственный взгляд, все имена видны.
+    this.observer = null;
     this.selected = { kind: null, id: null };
     this.showMentions = true;
     this.edgeLabels = false;
@@ -515,7 +518,7 @@ export class GraphView {
       }));
     }
 
-    const lines = labelLines(node.label);
+    const lines = labelLines(this.displayLabel(node));
     const text = el('text', { class: 'node-label', 'text-anchor': 'middle', x: 0, y: sim.r + 15 });
     lines.forEach((line, index) => {
       const tspan = el('tspan', { x: 0, dy: index === 0 ? 0 : 13 });
@@ -525,7 +528,7 @@ export class GraphView {
     group.appendChild(text);
 
     const title = el('title');
-    title.textContent = `${node.label}${node.dead ? ' (недоступен)' : ''}${node.fixed ? ' · закреплён' : ''}${node.notes ? `\n${node.notes.slice(0, 260)}` : ''}`;
+    title.textContent = this.nodeTitle(node);
     group.appendChild(title);
 
     group.addEventListener('pointerdown', (event) => {
@@ -540,6 +543,46 @@ export class GraphView {
       this.focusNode(node.id);
     });
     return group;
+  }
+
+  // Подпись ноды с учётом взгляда от лица: если наблюдатель не знает имени
+  // этой ноды, показываем блоки той же длины вместо букв.
+  displayLabel(node) {
+    if (!this.observer || node.id === this.observer) return node.label;
+    const watcher = this.data.nodes.find((item) => item.id === this.observer);
+    const unknown = watcher && Array.isArray(watcher.unknownNames) ? watcher.unknownNames : null;
+    if (!unknown || !unknown.includes(node.id)) return node.label;
+    return obscureLabel(node.label);
+  }
+
+  nodeTitle(node) {
+    return `${this.displayLabel(node)}${node.dead ? ' (недоступен)' : ''}${node.fixed ? ' · закреплён' : ''}${node.notes ? `\n${node.notes.slice(0, 260)}` : ''}`;
+  }
+
+  // Переписать подпись уже отрисованной ноды: смена взгляда от лица не
+  // требует пересборки графа, меняются только текстовые узлы.
+  updateNodeLabel(id) {
+    const element = this.nodeEls.get(id);
+    const node = this.data.nodes.find((item) => item.id === id);
+    if (!element || !node) return;
+    const text = element.querySelector('.node-label');
+    if (text) {
+      const lines = labelLines(this.displayLabel(node));
+      text.replaceChildren(...lines.map((line, index) => {
+        const tspan = el('tspan', { x: 0, dy: index === 0 ? 0 : 13 });
+        tspan.textContent = line;
+        return tspan;
+      }));
+    }
+    const title = element.querySelector('title');
+    if (title) title.textContent = this.nodeTitle(node);
+  }
+
+  setObserver(id) {
+    const next = id || null;
+    if (this.observer === next) return;
+    this.observer = next;
+    for (const nodeId of this.nodeEls.keys()) this.updateNodeLabel(nodeId);
   }
 
   createLink(link, bend = 0) {

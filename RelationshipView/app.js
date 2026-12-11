@@ -46,6 +46,9 @@ let ui = loadUi();
 let selected = { kind: null, id: null };
 let contextMenuTarget = null;
 let linkMode = null;
+// Взгляд от лица персонажа (id ноды): пока он включён, имена из списка
+// «не знаю» этого персонажа на карте закрыты блоками. Состояние сессионное.
+let observer = null;
 let fileHandle = null;
 let fileDirty = false;
 let filePermission = null;
@@ -377,6 +380,7 @@ function contextMenuItems(target) {
       { act: 'link', label: 'Связать с…' },
       { act: 'focus', label: 'Показать на карте' },
       { act: 'pin', label: node.fixed ? 'Открепить' : 'Закрепить на карте' },
+      { act: 'observe', label: observer === node.id ? 'Вернуть свой взгляд' : 'Смотреть от лица' },
       { sep: true },
       { act: 'delete', label: 'Удалить с карты', danger: true },
     ];
@@ -440,6 +444,7 @@ function handleContextMenuAction(act, target) {
       markDirty();
       return;
     }
+    if (act === 'observe') return setObserver(observer === node.id ? null : node.id);
     if (act === 'delete') return deleteNode(node.id);
     return;
   }
@@ -699,6 +704,20 @@ function renderNode(node) {
     .map((name) => `<option value="${esc(name)}"${name === normFaction(node.faction) ? ' selected' : ''}>${esc(name)}</option>`)
     .join('');
   const links = graphData.links.filter((link) => link.source === node.id || link.target === node.id);
+  // Соседи по связям: для них карточка ведёт список «знает имя». Знание
+  // направленное — у каждого узла свой список, независимо от соседа.
+  const neighborIds = [...new Set(links.map((link) => (link.source === node.id ? link.target : link.source)))]
+    .filter((id) => id !== node.id && byId(id));
+  const unknownSet = new Set(Array.isArray(node.unknownNames) ? node.unknownNames : []);
+  const knownCount = neighborIds.filter((id) => !unknownSet.has(id)).length;
+  const knowRows = neighborIds.map((id) => {
+    const other = byId(id);
+    return `
+      <label class="check-row">
+        <input type="checkbox" data-know="${esc(id)}" ${unknownSet.has(id) ? '' : 'checked'}>
+        <span>${esc(other?.label || '?')}</span>
+      </label>`;
+  }).join('');
   const edgeItems = links.map((link) => {
     const otherId = link.source === node.id ? link.target : link.source;
     const other = byId(otherId);
@@ -759,6 +778,9 @@ function renderNode(node) {
     </div>
     <h3 class="side-sub">Связи <span class="count">${links.length}</span></h3>
     ${links.length ? `<ul class="edge-list">${edgeItems}</ul>` : '<p class="empty-note">Связей пока нет.</p>'}
+    ${neighborIds.length ? `<h3 class="side-sub">Знает имена <span class="count know-count">${knownCount}/${neighborIds.length}</span></h3>
+    <div class="know-list">${knowRows}</div>
+    <p class="hint hint-tight">Снятая галочка — при взгляде от лица этого персонажа имя соседя на карте закроется блоками █. Снимите все — и персонаж не будет знать никого по имени.</p>` : ''}
     <button class="btn wide" type="button" data-act="link">+ Связать с…</button>
     <div class="side-actions">
       <button class="btn ghost" type="button" data-act="pin" aria-pressed="${node.fixed ? 'true' : 'false'}">${node.fixed ? 'Открепить' : 'Закрепить на карте'}</button>
@@ -864,6 +886,21 @@ function renderNode(node) {
   });
   sidebarBody.querySelector('[data-act="focus"]')?.addEventListener('click', () => graph.focusNode(node.id));
   sidebarBody.querySelector('[data-act="delete"]')?.addEventListener('click', () => deleteNode(node.id));
+
+  sidebarBody.querySelectorAll('[data-know]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const set = new Set(Array.isArray(node.unknownNames) ? node.unknownNames : []);
+      if (input.checked) set.delete(input.dataset.know);
+      else set.add(input.dataset.know);
+      // Список пересобираем только из соседов: заодно вычищаем устаревшие
+      // ссылки на персонажей, чья связь была удалена.
+      node.unknownNames = neighborIds.filter((id) => set.has(id));
+      const counter = sidebarBody.querySelector('.know-count');
+      if (counter) counter.textContent = `${neighborIds.length - node.unknownNames.length}/${neighborIds.length}`;
+      graph.refresh();
+      markDirty();
+    });
+  });
 
   sidebarBody.querySelectorAll('.edge-item').forEach((item) => {
     const open = () => selectLink(item.dataset.link);
@@ -1027,6 +1064,17 @@ function updateLinkModeUi() {
   updateBanner();
 }
 
+// Переключение взгляда от лица персонажа. Подписи на карте меняет сам граф
+// (updateNodeLabel), боковая панель остаётся вашими записями — там видны
+// настоящие имена.
+function setObserver(id) {
+  const next = id && byId(id) ? id : null;
+  if (observer === next) return;
+  observer = next;
+  graph.setObserver(observer);
+  updateBanner();
+}
+
 // Баннер над картой. Режим связи важнее фокуса по ноде: на время выбора
 // второй ноды фокус снимается, иначе кандидаты были бы спрятаны.
 function updateBanner() {
@@ -1043,14 +1091,25 @@ function updateBanner() {
     return;
   }
   const focused = graph.focus ? byId(graph.focus) : null;
+  const watcher = observer ? byId(observer) : null;
   if (focused) {
     const count = graphData.links.filter((link) => link.source === focused.id || link.target === focused.id).length;
+    const fromFace = watcher ? `, взгляд от лица «${esc(watcher.label)}»` : '';
     banner.hidden = false;
     banner.innerHTML = `
       <span class="banner-icon">◎</span>
-      <span>Связи «${esc(focused.label || 'Без имени')}»: ${count} — остальные ноды скрыты</span>
+      <span>Связи «${esc(focused.label || 'Без имени')}»: ${count} — остальные ноды скрыты${fromFace}</span>
       <button type="button" class="btn small" data-show-all>Показать все</button>`;
     banner.querySelector('[data-show-all]')?.addEventListener('click', () => graph.setFocus(null));
+    return;
+  }
+  if (watcher) {
+    banner.hidden = false;
+    banner.innerHTML = `
+      <span class="banner-icon">◐</span>
+      <span>Взгляд от лица «${esc(watcher.label)}»: неизвестные ему имена скрыты</span>
+      <button type="button" class="btn small" data-reset-observer>Свой взгляд</button>`;
+    banner.querySelector('[data-reset-observer]')?.addEventListener('click', () => setObserver(null));
     return;
   }
   banner.hidden = true;
@@ -1150,6 +1209,7 @@ async function deleteNode(id) {
   if (!ok) return;
   graphData.nodes = graphData.nodes.filter((item) => item.id !== id);
   graphData.links = graphData.links.filter((link) => link.source !== id && link.target !== id);
+  if (observer === id) setObserver(null);
   if (selected.kind === 'node' && selected.id === id) selected = { kind: null, id: null };
   if (selected.kind === 'link' && !graphData.links.some((link) => link.id === selected.id)) {
     selected = { kind: null, id: null };
@@ -1187,6 +1247,7 @@ function applyGraph(next, { fit = false } = {}) {
   graphData = next;
   selected = { kind: null, id: null };
   cancelLinkMode();
+  setObserver(null);
   ui.query = '';
   if (searchInput) searchInput.value = '';
   graph.setQuery('');
@@ -1404,6 +1465,7 @@ function init() {
       }
       if (linkMode) cancelLinkMode();
       else if (selected.kind) clearSelection();
+      else if (observer) setObserver(null);
       else closePanel();
       return;
     }

@@ -111,7 +111,15 @@ export function newNode({ label = 'Новый персонаж', group = 'acquai
     y: coord(y) ?? 0,
     fixed: false,
     notes: '',
+    unknownNames: [],
   };
+}
+
+// Имя, которого персонаж не знает: каждая непробельная буква заменяется
+// блоком █ той же длины — видно, что человек встречался, но имя неизвестно,
+// и по длине можно отличить короткое имя от длинного.
+export function obscureLabel(label) {
+  return String(label ?? '').replace(/\S/g, '█');
 }
 
 // Новое соединение по умолчанию взаимное (без стрелки): направление нужно
@@ -174,10 +182,19 @@ export function normalizeGraph(raw) {
       y: coord(item.y),
       fixed: Boolean(item.fixed),
       notes: text(item.notes ?? item.note).slice(0, 50000),
+      // Кого персонаж не знает в лицо: направление A→B не говорит ничего
+      // о знании B→A, поэтому список живёт у каждого узла свой.
+      unknownNames: [...new Set((Array.isArray(item.unknownNames) ? item.unknownNames : [])
+        .map((id) => limit(id, 80)).filter(Boolean))],
     });
   });
 
   const ids = new Set(nodes.map((node) => node.id));
+  // Список «имена неизвестны» ссылается на других персонажей: самоссылки
+  // и несуществующие id выкидываем, дубли уже убраны при сборке.
+  for (const node of nodes) {
+    node.unknownNames = node.unknownNames.filter((id) => ids.has(id) && id !== node.id);
+  }
   const linkIds = new Set();
   const links = [];
   const rawLinks = Array.isArray(raw.links) ? raw.links : [];
@@ -229,6 +246,7 @@ export function exportGraph(graph) {
       y: coord(node.y),
       fixed: Boolean(node.fixed),
       notes: node.notes || '',
+      unknownNames: Array.isArray(node.unknownNames) ? node.unknownNames : [],
     })),
     links: graph.links.map((link) => ({
       id: link.id,
