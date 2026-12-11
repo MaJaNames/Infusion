@@ -161,7 +161,7 @@ ${descOg}<meta property="og:url" content="${esc(canonical)}">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${esc(entry.title)}">
 ${descTwitter}<meta http-equiv="refresh" content="0; url=${esc(target)}">
-<link rel="icon" type="image/webp" href="${esc(site.basePath)}assets/icons/paw.webp">
+<link rel="icon" type="image/svg+xml" href="${esc(site.basePath)}assets/icons/paw.svg">
 <style>${PAGE_STYLE}</style>
 </head>
 <body>
@@ -190,7 +190,7 @@ export function renderLegacyRedirect(entry, site = siteConfig()) {
 <meta name="robots" content="noindex, follow">
 <meta property="og:url" content="${esc(canonical)}">
 <meta http-equiv="refresh" content="0; url=${esc(target)}">
-<link rel="icon" type="image/webp" href="${esc(site.basePath)}assets/icons/paw.webp">
+<link rel="icon" type="image/svg+xml" href="${esc(site.basePath)}assets/icons/paw.svg">
 <style>${PAGE_STYLE}</style>
 </head>
 <body>
@@ -216,7 +216,7 @@ export function renderArchived(kind, id, title, site = siteConfig()) {
 <title>${esc(title)} — запись удалена — Инфузия</title>
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="0; url=${esc(target)}">
-<link rel="icon" type="image/webp" href="${esc(site.basePath)}assets/icons/paw.webp">
+<link rel="icon" type="image/svg+xml" href="${esc(site.basePath)}assets/icons/paw.svg">
 <style>${PAGE_STYLE}</style>
 </head>
 <body>
@@ -238,7 +238,7 @@ export function render404(site = siteConfig()) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Страница не найдена — Инфузия</title>
 <meta name="robots" content="noindex">
-<link rel="icon" type="image/webp" href="${esc(site.basePath)}assets/icons/paw.webp">
+<link rel="icon" type="image/svg+xml" href="${esc(site.basePath)}assets/icons/paw.svg">
 <style>${PAGE_STYLE}</style>
 </head>
 <body>

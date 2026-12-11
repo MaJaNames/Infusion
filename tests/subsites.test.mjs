@@ -1,7 +1,7 @@
 // node tests/subsites.test.mjs — общая тема и чистые расчёты подсайтов без браузера.
 // MobMaker и SQLGenerator — классические скрипты, поэтому грузим их в vm с минимальными
 // заглушками DOM: тестируются реальные функции, а не их копии в тесте.
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
 
 let fail = 0;
@@ -323,6 +323,30 @@ check('офлайн: все страницы регистрируют SW',
 check('офлайн: html2canvas лежит локально',
   read('../MobMaker/index.html').includes('vendor/html2canvas.min.js')
   && !read('../MobMaker/index.html').includes('cdnjs.cloudflare.com'));
+
+// Ярлык на телефоне: каждой странице нужен свой манифест, иначе Android ставит
+// скриншот страницы вместо иконки. Иконки общие — PNG, собранные из paw.svg.
+check('ярлык: манифесты подсайтов описывают старт, экран и иконки',
+  ['../MobMaker/manifest.webmanifest', '../SQLGenerator/manifest.webmanifest', '../RelationshipView/manifest.webmanifest']
+    .every((path) => {
+      const m = JSON.parse(read(path));
+      return m.start_url === './' && m.scope === './' && m.display === 'standalone'
+        && m.icons.some((x) => x.sizes === '192x192') && m.icons.some((x) => x.sizes === '512x512')
+        && m.icons.some((x) => x.purpose === 'maskable');
+    }));
+check('ярлык: иконки манифестов существуют',
+  ['../manifest.webmanifest', '../MobMaker/manifest.webmanifest',
+    '../SQLGenerator/manifest.webmanifest', '../RelationshipView/manifest.webmanifest']
+    .every((path) => {
+      const base = new URL(path, import.meta.url);
+      return JSON.parse(read(path)).icons.every((x) => existsSync(new URL(x.src, base)));
+    }));
+check('ярлык: apple-touch-icon и манифест подключены на всех страницах',
+  ['../index.html', '../MobMaker/index.html', '../SQLGenerator/index.html', '../RelationshipView/index.html']
+    .every((path) => read(path).includes('apple-touch-icon.png') && read(path).includes('rel="manifest"')));
+check('иконки: растровые webp в страницах больше не используются',
+  ['../index.html', '../MobMaker/index.html', '../SQLGenerator/index.html', '../RelationshipView/index.html']
+    .every((path) => !read(path).includes('.webp')));
 
 // Навигация между страницами: один модуль и общий CSS на всех четырёх.
 const navPages = ['../index.html', '../MobMaker/index.html', '../SQLGenerator/index.html', '../RelationshipView/index.html'];
