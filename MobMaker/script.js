@@ -133,7 +133,7 @@ const GEAR_KIND_ORDER = Object.keys(GEAR_KINDS);
 const GEAR_PAGE_SIZE = 24;
 const GEAR_FILTER_KEYS = ["category", "rarity", "organization", "iconic"];
 const GEAR_FILTER_LABELS = { category: "Категория", rarity: "Редкость", organization: "Организация", iconic: "Культовое" };
-const CREDIT_ICON = "../assets/icons/croncred.webp";
+const CREDIT_ICON = "../assets/icons/croncred.svg";
 
 function creditNumber(value) {
     return (Number(value) || 0).toLocaleString("ru-RU");

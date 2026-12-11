@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Тали">
+  <defs>
+    <linearGradient id="tali-ring" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="114">
+      <stop offset="0" stop-color="#ffcbe8"/>
+      <stop offset=".33" stop-color="#f6adf2"/>
+      <stop offset=".55" stop-color="#cf80ea"/>
+      <stop offset="1" stop-color="#bc65fb"/>
+    </linearGradient>
+    <linearGradient id="tali-t" gradientUnits="userSpaceOnUse" x1="0" y1="48" x2="0" y2="86">
+      <stop offset="0" stop-color="#ffc2ff"/>
+      <stop offset="1" stop-color="#e89bf4"/>
+    </linearGradient>
+  </defs>
+
+  <g fill="none" stroke="url(#tali-ring)" stroke-width="3.2">
+    <!-- Внешнее кольцо с разрывом слева-сверху -->
+    <path d="M26.79 36.96A46 46 0 1 1 22.66 43.83"/>
+    <!-- Среднее кольцо -->
+    <circle cx="64" cy="64" r="37"/>
+    <!-- Внутреннее кольцо с разрывом справа-снизу -->
+    <path d="M85.08 87.41A31.5 31.5 0 1 1 90.11 81.61"/>
+    <!-- Короткая дуга у верхнего края -->
+    <path d="M38.8 55.81A26.5 26.5 0 0 1 54.07 39.43" stroke-linecap="round"/>
+  </g>
+
+  <!-- Восемь радиальных насечек между кольцами -->
+  <path d="M64 23.5V19.5M92.64 35.36L95.47 32.53M104.5 64H108.5M92.64 92.64L95.47 95.47M64 104.5V108.5M35.36 92.64L32.53 95.47M23.5 64H19.5M35.36 35.36L32.53 32.53"
+        fill="none" stroke="url(#tali-ring)" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Точка рядом с дугой -->
+  <circle cx="59.78" cy="37.33" r="1.7" fill="url(#tali-ring)"/>
+
+  <!-- Буква T -->
+  <g fill="url(#tali-t)">
+    <rect x="56.5" y="48" width="15" height="4" rx=".8"/>
+    <rect x="62.5" y="50.5" width="3" height="35" rx=".8"/>
+  </g>
+</svg>

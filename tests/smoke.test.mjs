@@ -269,7 +269,7 @@ check('база: сортировка по ID по умолчанию', dbHtml.i
 check('база: мобильные вкладки и лист фильтров', dbHtml.includes('data-tab-select') && dbHtml.includes('data-filters-panel') && dbHtml.includes('data-filters-open'));
 check('база: фильтры по категории и организации, без тега', dbHtml.includes('data-add-k="category"') && dbHtml.includes('data-add-k="organization"') && !dbHtml.includes('data-add-k="tag"'));
 check('база: нет сортировки по проблеме оформления', !dbHtml.includes('Проблема оформления') && !dbHtml.includes('value="issue"'));
-check('база: цена с иконкой кредитов', dbHtml.includes('assets/icons/croncred.webp'));
+check('база: цена с иконкой кредитов', dbHtml.includes('assets/icons/croncred.svg'));
 check('база: цена продажи — мелким текстом без «продажа» и «+»', (() => {
   const it = d.items.find((i) => i.sell_price != null) || d.items.find((i) => i.cost > 0);
   const value = it.sell_price ?? Math.round(it.cost * RULES.sellPriceRate);
@@ -317,7 +317,7 @@ const clickDbTab = (tab) => dbRoot.onclick({ target: { closest: (s) => (s === '[
 clickDbTab('cards');
 const cardsDb = databases.render(ctx);
 check('база: у карт фильтры по классу, школе и сущности', ['classes', 'school', 'essence', 'creation', 'consumable', 'iconic'].every((k) => cardsDb.includes(`data-add-k="${k}"`)));
-check('база: цена карт с иконкой тали', cardsDb.includes('assets/icons/tali.webp'));
+check('база: цена карт с иконкой тали', cardsDb.includes('assets/icons/tali.svg'));
 check('база: галочка «Показывать ID» в фильтрах', cardsDb.includes('data-show-ids') && cardsDb.includes('Показывать ID') && !dbRes.innerHTML.includes('row-id'));
 dbRoot.onchange({ target: { dataset: { showIds: '' }, checked: true } });
 check('база карт: ID из БД показываются по галочке', dbRes.innerHTML.includes('row-id')
